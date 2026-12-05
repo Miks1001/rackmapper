@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Lokacija, RackOrmar, Uredjaj, Port, TipUredjaja } from '@/types/mreza';
 import SwitchUredjaj from '@/components/SwitchUredjaj';
@@ -9,6 +9,8 @@ import QrNalepnica from '@/components/QrNalepnica';
 import QrSkener from '@/components/QrSkener';
 import ConfigImport from '@/components/ConfigImport';
 import TimModal from '@/components/TimModal';
+import IpamPlanner from '@/components/IpamPlanner';
+import ChangeLogFeed from '@/components/ChangeLogFeed';
 import {
   Server,
   Plus,
@@ -27,8 +29,13 @@ import {
   BarChart3,
   Camera,
   Users,
+  Network,
+  History,
+  Menu,
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
+
+type AktivniTab = 'rack' | 'ipam' | 'changelog';
 
 interface SablonUredjaja {
   id: string;
@@ -109,6 +116,21 @@ const BRZI_SABLONI: SablonUredjaja[] = [
 export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [ucitavanje, setUcitavanje] = useState(true);
+  const [aktivniTab, setAktivniTab] = useState<AktivniTab>('rack');
+
+  // Padajući meni (3 linije u gornjem levom uglu)
+  const [meniOtvoren, setMeniOtvoren] = useState(false);
+  const meniRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const zatvoriNaKlikVan = (e: MouseEvent) => {
+      if (meniRef.current && !meniRef.current.contains(e.target as Node)) {
+        setMeniOtvoren(false);
+      }
+    };
+    document.addEventListener('mousedown', zatvoriNaKlikVan);
+    return () => document.removeEventListener('mousedown', zatvoriNaKlikVan);
+  }, []);
 
   // Stanja za login/registraciju
   const [email, setEmail] = useState('');
@@ -253,6 +275,7 @@ export default function HomePage() {
         (o) => o.qr_code_token === qrTokenIzUrla
       );
       if (pogodjenOrmar) {
+        setAktivniTab('rack');
         setIzabranaLokacijaId(pogodjenOrmar.location_id);
         setIzabraniOrmarId(pogodjenOrmar.id);
         return;
@@ -307,7 +330,6 @@ export default function HomePage() {
     }
   };
 
-  // Primena brzog šablona u formi za novi uređaj
   const handlePrimeniSablon = (sablonId: string) => {
     setIzabraniSablonId(sablonId);
     const sablon = BRZI_SABLONI.find((s) => s.id === sablonId);
@@ -324,6 +346,7 @@ export default function HomePage() {
     setPrikaziQrSkener(false);
     const pogodjenOrmar = ormari.find((o) => o.qr_code_token === token);
     if (pogodjenOrmar) {
+      setAktivniTab('rack');
       setIzabranaLokacijaId(pogodjenOrmar.location_id);
       setIzabraniOrmarId(pogodjenOrmar.id);
       setIzabraniPort(null);
@@ -876,18 +899,110 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-white">
-      {/* GORNJA NAVIGACIJA */}
-      <header className="border-b border-zinc-800 bg-zinc-900/80 backdrop-blur-sm sticky top-0 z-30">
+      {/* GORNJA NAVIGACIJA SA HAMBURGER MENIJEM (3 LINIJE) */}
+      <header className="border-b border-zinc-800 bg-zinc-900/90 backdrop-blur-sm sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <Server className="w-6 h-6 text-emerald-500" />
-            <span className="font-bold tracking-tight">RackMapper</span>
-            <span className="hidden md:flex items-center gap-1 text-xs bg-zinc-800 text-zinc-300 px-2.5 py-1 rounded-full">
+          {/* LEVI UGAO: 3 LINIJE (PADUJUĆI MENI) + LOGO + AKTIVNI MODUL */}
+          <div className="flex items-center gap-3 relative" ref={meniRef}>
+            <button
+              type="button"
+              onClick={() => setMeniOtvoren(!meniOtvoren)}
+              className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white border border-zinc-700 transition-colors cursor-pointer"
+              title="Izaberi aplikaciju / modul"
+            >
+              {meniOtvoren ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+
+            <div className="flex items-center gap-2">
+              <Server className="w-6 h-6 text-emerald-500" />
+              <span className="font-bold tracking-tight">RackMapper</span>
+              <span className="text-zinc-600">/</span>
+              <span className="text-xs font-mono font-semibold text-emerald-400">
+                {aktivniTab === 'rack' && 'Ormari (Rack)'}
+                {aktivniTab === 'ipam' && 'IPAM & Subneti'}
+                {aktivniTab === 'changelog' && 'On-Call Change Log'}
+              </span>
+            </div>
+
+            <span className="hidden lg:flex items-center gap-1 text-xs bg-zinc-800 text-zinc-300 px-2.5 py-1 rounded-full ml-2">
               <Building2 className="w-3.5 h-3.5 text-emerald-400" />
               {orgNaziv}
             </span>
+
+            {/* PADAJUĆI MENI SA 3 APLIKACIJE */}
+            {meniOtvoren && (
+              <div className="absolute left-0 top-12 w-72 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-2 z-50 space-y-1">
+                <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                  Izaberi aplikaciju
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAktivniTab('rack');
+                    setMeniOtvoren(false);
+                  }}
+                  className={`w-full flex items-start gap-3 p-2.5 rounded-lg text-left transition-colors cursor-pointer ${
+                    aktivniTab === 'rack'
+                      ? 'bg-emerald-950/70 border border-emerald-500/40 text-white'
+                      : 'hover:bg-zinc-800 text-zinc-300'
+                  }`}
+                >
+                  <Layers className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold">Ormari (RackMapper)</div>
+                    <div className="text-[11px] text-zinc-400">
+                      Zgrade, spratovi, switchevi, patch paneli i QR kodovi
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAktivniTab('ipam');
+                    setMeniOtvoren(false);
+                  }}
+                  className={`w-full flex items-start gap-3 p-2.5 rounded-lg text-left transition-colors cursor-pointer ${
+                    aktivniTab === 'ipam'
+                      ? 'bg-emerald-950/70 border border-emerald-500/40 text-white'
+                      : 'hover:bg-zinc-800 text-zinc-300'
+                  }`}
+                >
+                  <Network className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold">IPAM & Subnet Planner</div>
+                    <div className="text-[11px] text-zinc-400">
+                      VLAN opsezi, slobodne IP adrese i CIDR kalkulator
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAktivniTab('changelog');
+                    setMeniOtvoren(false);
+                  }}
+                  className={`w-full flex items-start gap-3 p-2.5 rounded-lg text-left transition-colors cursor-pointer ${
+                    aktivniTab === 'changelog'
+                      ? 'bg-emerald-950/70 border border-emerald-500/40 text-white'
+                      : 'hover:bg-zinc-800 text-zinc-300'
+                  }`}
+                >
+                  <History className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold">On-Call Change Log</div>
+                    <div className="text-[11px] text-zinc-400">
+                      Dnevnik izmena na mreži, firewall-u i serverima
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
           </div>
 
+          {/* DESNI DEO: QR SKENER, TIM I ODJAVA */}
           <div className="flex items-center gap-2">
             <button
               onClick={() => setPrikaziQrSkener(true)}
@@ -920,463 +1035,484 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* GLAVNI SADRŽAJ */}
+      {/* GLAVNI SADRŽAJ ZAVISNO OD IZABRANOG MODULA IZ MENIJA */}
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
-        {/* TRAKA ZA IZBOR ZGRADE / SPRATA I ORMARA */}
-        <div className="bg-zinc-900 p-4 rounded-xl border border-zinc-800 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-emerald-400 mr-1" />
-              {lokacije.length > 0 ? (
-                <select
-                  value={izabranaLokacijaId}
-                  onChange={(e) => handlePromenaLokacije(e.target.value)}
-                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-medium"
-                >
-                  {lokacije.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name} {l.floor ? `— ${l.floor}` : ''}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="text-sm text-zinc-400">Nema zgrada</span>
-              )}
-
-              {trenutnaLokacija && (
-                <>
-                  <button
-                    onClick={() => otvoriIzmenuLokacije(trenutnaLokacija)}
-                    title="Izmeni naziv zgrade ili sprata"
-                    className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleObrisiLokaciju(trenutnaLokacija)}
-                    title="Obriši ovu lokaciju"
-                    className="p-2 rounded-lg bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 border border-zinc-700 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-
-              <button
-                onClick={() => setPrikaziNovuLokaciju(!prikaziNovuLokaciju)}
-                className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer ml-1"
-              >
-                <Plus className="w-3.5 h-3.5 text-emerald-400" /> Nova lokacija
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Layers className="w-4 h-4 text-emerald-400 mr-1" />
-              {ormariNaIzabranojLokaciji.length > 0 ? (
-                <select
-                  value={izabraniOrmarId}
-                  onChange={(e) => setIzabraniOrmarId(e.target.value)}
-                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-medium"
-                >
-                  {ormariNaIzabranojLokaciji.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name} ({o.total_units}U)
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="text-sm text-zinc-400">Nema ormara</span>
-              )}
-
-              {trenutniOrmar && (
-                <>
-                  <button
-                    onClick={() => otvoriIzmenuOrmara(trenutniOrmar)}
-                    title="Izmeni naziv ili visinu ormara"
-                    className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleObrisiOrmar(trenutniOrmar)}
-                    title="Obriši ovaj ormar"
-                    className="p-2 rounded-lg bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 border border-zinc-700 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-
-              <button
-                onClick={handleKreirajOrmar}
-                className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer ml-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Novi ormar
-              </button>
-            </div>
-          </div>
-
-          {prikaziNovuLokaciju && (
-            <form
-              onSubmit={handleKreirajLokaciju}
-              className="pt-3 border-t border-zinc-800 grid sm:grid-cols-3 gap-3 items-end"
-            >
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">
-                  Naziv zgrade / objekta
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={nazivZgrade}
-                  onChange={(e) => setNazivZgrade(e.target.value)}
-                  placeholder="npr. Upravna zgrada / Salon Beograd"
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">
-                  Sprat / Prostorija
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={spratLokacije}
-                  onChange={(e) => setSpratLokacije(e.target.value)}
-                  placeholder="npr. 2. Sprat - Server soba"
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={cuvanjeLokacije}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-4 rounded-lg text-sm cursor-pointer"
-              >
-                {cuvanjeLokacije ? 'Čuvanje...' : 'Sačuvaj lokaciju'}
-              </button>
-            </form>
-          )}
-
-          {/* Drugi red: Globalna pretraga i akcije nad ormarom */}
-          <div className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={pretraga}
-                onChange={(e) => setPretraga(e.target.value)}
-                placeholder="Globalna pretraga (broj porta, utičnica, IP, VLAN, MAC)..."
-                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            {trenutniOrmar && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={handleIzveziCsv}
-                  className="flex items-center gap-1.5 text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer"
-                  title="Preuzmi Excel/CSV tabelu svih portova ovog ormara"
-                >
-                  <Download className="w-4 h-4 text-emerald-400" /> CSV
-                </button>
-
-                <button
-                  onClick={() => setPrikaziConfigImport(true)}
-                  className="flex items-center gap-1.5 text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer"
-                >
-                  <FileCode2 className="w-4 h-4 text-emerald-400" /> Uvezi Config
-                </button>
-
-                <button
-                  onClick={() => setPrikaziNoviUredjaj(!prikaziNoviUredjaj)}
-                  className="flex items-center gap-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 font-medium px-4 py-2 rounded-lg cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" /> Dodaj uređaj
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* REZULTATI GLOBALNE PRETRAGE */}
-        {pretraga.trim().length > 0 && (
-          <div className="bg-zinc-900 border border-emerald-500/40 rounded-xl p-4">
-            <h3 className="text-xs font-mono text-emerald-400 mb-2">
-              GLOBALNA PRETRAGA KROZ SVE ZGRADE ({globalniRezultati.length})
-            </h3>
-            {globalniRezultati.length === 0 ? (
-              <p className="text-xs text-zinc-400">Nema pronađenih rezultata.</p>
-            ) : (
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {globalniRezultati.map(({ lokacija, ormar, uredjaj, port }) => (
-                  <button
-                    key={port.id}
-                    onClick={() => {
-                      if (lokacija) setIzabranaLokacijaId(lokacija.id);
-                      setIzabraniOrmarId(ormar.id);
-                      setIzabraniPort(port);
-                    }}
-                    className="text-left p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-emerald-500 transition-colors cursor-pointer"
-                  >
-                    <div className="text-[10px] font-mono text-zinc-400 mb-0.5">
-                      {lokacija?.name} ({lokacija?.floor}) • {ormar.name}
-                    </div>
-                    <div className="text-xs font-bold text-emerald-400">
-                      {uredjaj.name} → {port.port_label}
-                    </div>
-                    <div className="text-xs text-zinc-300 truncate">
-                      {port.endpoint_label || 'Bez oznake utičnice'}
-                    </div>
-                    {port.vlan_id && (
-                      <span className="text-[10px] font-mono text-zinc-500">
-                        VLAN {port.vlan_id}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+        {aktivniTab === 'ipam' && orgId && (
+          <IpamPlanner
+            orgId={orgId}
+            userEmail={user.email}
+            lokacije={lokacije}
+            ormari={ormari}
+          />
         )}
 
-        {/* FORMA ZA DODAVANJE NOVOG UREĐAJA SA BRZIM ŠABLONIMA */}
-        {prikaziNoviUredjaj && (
-          <form
-            onSubmit={handleDodajUredjaj}
-            className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 space-y-3"
-          >
-            {/* Brzi šablon */}
-            <div className="pb-3 border-b border-zinc-800 flex flex-wrap items-center gap-3">
-              <label className="text-xs font-mono text-emerald-400">
-                Brzi šablon uređaja:
-              </label>
-              <select
-                value={izabraniSablonId}
-                onChange={(e) => handlePrimeniSablon(e.target.value)}
-                className="flex-1 min-w-[240px] max-w-md bg-zinc-950 border border-emerald-500/40 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-emerald-400"
-              >
-                <option value="">-- Ručni unos ili izaberi gotov model --</option>
-                {BRZI_SABLONI.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+        {aktivniTab === 'changelog' && orgId && (
+          <ChangeLogFeed
+            orgId={orgId}
+            userEmail={user.email}
+            lokacije={lokacije}
+            ormari={ormari}
+          />
+        )}
 
-            <div className="grid sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Tip uređaja</label>
-                <select
-                  value={tipUredjaja}
-                  onChange={(e) => {
-                    const noviTip = e.target.value as TipUredjaja;
-                    setTipUredjaja(noviTip);
-                    if (noviTip === 'cable_mgmt' || noviTip === 'ups') {
-                      setBrojPortova(0);
-                    }
-                  }}
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+        {aktivniTab === 'rack' && (
+          <>
+            {/* TRAKA ZA IZBOR ZGRADE / SPRATA I ORMARA */}
+            <div className="bg-zinc-900 p-4 rounded-xl border border-zinc-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-400 mr-1" />
+                  {lokacije.length > 0 ? (
+                    <select
+                      value={izabranaLokacijaId}
+                      onChange={(e) => handlePromenaLokacije(e.target.value)}
+                      className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-medium"
+                    >
+                      {lokacije.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name} {l.floor ? `— ${l.floor}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-sm text-zinc-400">Nema zgrada</span>
+                  )}
+
+                  {trenutnaLokacija && (
+                    <>
+                      <button
+                        onClick={() => otvoriIzmenuLokacije(trenutnaLokacija)}
+                        title="Izmeni naziv zgrade ili sprata"
+                        className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleObrisiLokaciju(trenutnaLokacija)}
+                        title="Obriši ovu lokaciju"
+                        className="p-2 rounded-lg bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 border border-zinc-700 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    onClick={() => setPrikaziNovuLokaciju(!prikaziNovuLokaciju)}
+                    className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer ml-1"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-emerald-400" /> Nova lokacija
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-emerald-400 mr-1" />
+                  {ormariNaIzabranojLokaciji.length > 0 ? (
+                    <select
+                      value={izabraniOrmarId}
+                      onChange={(e) => setIzabraniOrmarId(e.target.value)}
+                      className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-medium"
+                    >
+                      {ormariNaIzabranojLokaciji.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name} ({o.total_units}U)
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-sm text-zinc-400">Nema ormara</span>
+                  )}
+
+                  {trenutniOrmar && (
+                    <>
+                      <button
+                        onClick={() => otvoriIzmenuOrmara(trenutniOrmar)}
+                        title="Izmeni naziv ili visinu ormara"
+                        className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleObrisiOrmar(trenutniOrmar)}
+                        title="Obriši ovaj ormar"
+                        className="p-2 rounded-lg bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 border border-zinc-700 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    onClick={handleKreirajOrmar}
+                    className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer ml-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Novi ormar
+                  </button>
+                </div>
+              </div>
+
+              {prikaziNovuLokaciju && (
+                <form
+                  onSubmit={handleKreirajLokaciju}
+                  className="pt-3 border-t border-zinc-800 grid sm:grid-cols-3 gap-3 items-end"
                 >
-                  <option value="switch">Switch</option>
-                  <option value="patch_panel">Patch Panel</option>
-                  <option value="router">Router</option>
-                  <option value="firewall">Firewall</option>
-                  <option value="server">Server</option>
-                  <option value="nas">NAS / Storage</option>
-                  <option value="kvm">KVM Konzola</option>
-                  <option value="ups">UPS</option>
-                  <option value="cable_mgmt">Cable Management (Organizator)</option>
-                </select>
-              </div>
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">
+                      Naziv zgrade / objekta
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={nazivZgrade}
+                      onChange={(e) => setNazivZgrade(e.target.value)}
+                      placeholder="npr. Upravna zgrada / Salon Beograd"
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Naziv uređaja</label>
-                <input
-                  type="text"
-                  required
-                  value={nazivUredjaja}
-                  onChange={(e) => setNazivUredjaja(e.target.value)}
-                  placeholder="npr. MK-CCR2116 ili PP-01"
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">
+                      Sprat / Prostorija
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={spratLokacije}
+                      onChange={(e) => setSpratLokacije(e.target.value)}
+                      placeholder="npr. 2. Sprat - Server soba"
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Model (opciono)</label>
-                <input
-                  type="text"
-                  value={modelUredjaja}
-                  onChange={(e) => setModelUredjaja(e.target.value)}
-                  placeholder="npr. MikroTik CCR2116-12G-4S+"
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
+                  <button
+                    type="submit"
+                    disabled={cuvanjeLokacije}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-4 rounded-lg text-sm cursor-pointer"
+                  >
+                    {cuvanjeLokacije ? 'Čuvanje...' : 'Sačuvaj lokaciju'}
+                  </button>
+                </form>
+              )}
 
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Poz. U</label>
+              {/* Drugi red: Globalna pretraga i akcije nad ormarom */}
+              <div className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[220px] max-w-md">
+                  <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
                   <input
-                    type="number"
-                    min={1}
-                    max={52}
-                    value={pozicijaU}
-                    onChange={(e) => setPozicijaU(Number(e.target.value))}
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                    type="text"
+                    value={pretraga}
+                    onChange={(e) => setPretraga(e.target.value)}
+                    placeholder="Globalna pretraga (broj porta, utičnica, IP, VLAN, MAC)..."
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Visina</label>
-                  <select
-                    value={visinaU}
-                    onChange={(e) => setVisinaU(Number(e.target.value))}
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
-                  >
-                    <option value={1}>1U</option>
-                    <option value={2}>2U</option>
-                    <option value={3}>3U</option>
-                    <option value={4}>4U</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Portova</label>
-                  <select
-                    value={brojPortova}
-                    onChange={(e) => setBrojPortova(Number(e.target.value))}
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
-                  >
-                    <option value={0}>0</option>
-                    <option value={4}>4</option>
-                    <option value={8}>8</option>
-                    <option value={16}>16</option>
-                    <option value={24}>24</option>
-                    <option value={48}>48</option>
-                  </select>
-                </div>
-              </div>
-            </div>
 
-            <div className="grid sm:grid-cols-3 gap-3 items-end">
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">
-                  Management IP adresa (opciono)
-                </label>
-                <input
-                  type="text"
-                  value={ipAdresaUredjaja}
-                  onChange={(e) => setIpAdresaUredjaja(e.target.value)}
-                  placeholder="npr. 10.10.1.1"
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
-                />
-              </div>
+                {trenutniOrmar && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={handleIzveziCsv}
+                      className="flex items-center gap-1.5 text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer"
+                      title="Preuzmi Excel/CSV tabelu svih portova ovog ormara"
+                    >
+                      <Download className="w-4 h-4 text-emerald-400" /> CSV
+                    </button>
 
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">
-                  Serijski broj / S/N (opciono)
-                </label>
-                <input
-                  type="text"
-                  value={serijskiBrojUredjaja}
-                  onChange={(e) => setSerijskiBrojUredjaja(e.target.value)}
-                  placeholder="npr. HEC08X..."
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
-                />
-              </div>
+                    <button
+                      onClick={() => setPrikaziConfigImport(true)}
+                      className="flex items-center gap-1.5 text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer"
+                    >
+                      <FileCode2 className="w-4 h-4 text-emerald-400" /> Uvezi Config
+                    </button>
 
-              <button
-                type="submit"
-                disabled={dodavanjeUToku}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-4 rounded-lg text-sm cursor-pointer"
-              >
-                {dodavanjeUToku ? 'Dodavanje...' : 'Sačuvaj uređaj'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* VIZUELNI PRIKAZ RACK ORMARA */}
-        {trenutniOrmar ? (
-          <div className="bg-zinc-900/50 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm font-bold text-zinc-200">
-                  ORMAR: {trenutniOrmar.name}
-                </span>
-                {trenutnaLokacija && (
-                  <span className="text-xs font-mono text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded">
-                    {trenutnaLokacija.name} ({trenutnaLokacija.floor || 'Prizemlje'})
-                  </span>
-                )}
-
-                {ormarUkupnoPortova > 0 && (
-                  <div className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 px-3 py-1 rounded-lg text-xs font-mono">
-                    <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-zinc-300">
-                      Ukupno: <strong>{ormarUkupnoPortova}</strong>
-                    </span>
-                    <span className="text-zinc-600">|</span>
-                    <span className="text-emerald-400">
-                      Zauzeto: <strong>{ormarZauzetoPortova}</strong>
-                    </span>
-                    <span className="text-zinc-600">|</span>
-                    <span className="text-zinc-400">
-                      Slobodno: <strong>{ormarSlobodnoPortova}</strong>
-                    </span>
-                    {ormarKvarPortova > 0 && (
-                      <>
-                        <span className="text-zinc-600">|</span>
-                        <span className="text-red-400">
-                          Kvar: <strong>{ormarKvarPortova}</strong>
-                        </span>
-                      </>
-                    )}
+                    <button
+                      onClick={() => setPrikaziNoviUredjaj(!prikaziNoviUredjaj)}
+                      className="flex items-center gap-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 font-medium px-4 py-2 rounded-lg cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" /> Dodaj uređaj
+                    </button>
                   </div>
                 )}
               </div>
-
-              <button
-                onClick={() => setPrikaziQr(true)}
-                className="flex items-center gap-1.5 font-mono text-xs bg-zinc-800 hover:bg-zinc-700 text-emerald-400 px-3 py-1.5 rounded-lg border border-zinc-700 cursor-pointer"
-              >
-                <QrCode className="w-3.5 h-3.5" />
-                QR Nalepnica ({trenutniOrmar.qr_code_token})
-              </button>
             </div>
 
-            {sortiraniUredjaji.length > 0 ? (
-              <div className="space-y-3">
-                {sortiraniUredjaji.map((uredjaj) => (
-                  <SwitchUredjaj
-                    key={uredjaj.id}
-                    uredjaj={uredjaj}
-                    izabraniPortId={izabraniPort?.id}
-                    onKlikNaPort={(port: Port) => setIzabraniPort(port)}
-                    onIzmeniUredjaj={otvoriIzmenuUredjaja}
-                    onObrisiUredjaj={handleObrisiUredjaj}
-                    onNumerisiPatchPanel={handleNumerisiPatchPanel}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-12 text-zinc-500 text-sm">
-                Ormar je prazan. Klikni na <strong>&quot;+ Dodaj uređaj&quot;</strong> da ubaciš opremu.
+            {/* REZULTATI GLOBALNE PRETRAGE */}
+            {pretraga.trim().length > 0 && (
+              <div className="bg-zinc-900 border border-emerald-500/40 rounded-xl p-4">
+                <h3 className="text-xs font-mono text-emerald-400 mb-2">
+                  GLOBALNA PRETRAGA KROZ SVE ZGRADE ({globalniRezultati.length})
+                </h3>
+                {globalniRezultati.length === 0 ? (
+                  <p className="text-xs text-zinc-400">Nema pronađenih rezultata.</p>
+                ) : (
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {globalniRezultati.map(({ lokacija, ormar, uredjaj, port }) => (
+                      <button
+                        key={port.id}
+                        onClick={() => {
+                          if (lokacija) setIzabranaLokacijaId(lokacija.id);
+                          setIzabraniOrmarId(ormar.id);
+                          setIzabraniPort(port);
+                        }}
+                        className="text-left p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-emerald-500 transition-colors cursor-pointer"
+                      >
+                        <div className="text-[10px] font-mono text-zinc-400 mb-0.5">
+                          {lokacija?.name} ({lokacija?.floor}) • {ormar.name}
+                        </div>
+                        <div className="text-xs font-bold text-emerald-400">
+                          {uredjaj.name} → {port.port_label}
+                        </div>
+                        <div className="text-xs text-zinc-300 truncate">
+                          {port.endpoint_label || 'Bez oznake utičnice'}
+                        </div>
+                        {port.vlan_id && (
+                          <span className="text-[10px] font-mono text-zinc-500">
+                            VLAN {port.vlan_id}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        ) : (
-          <div className="text-center py-16 bg-zinc-900/40 border border-dashed border-zinc-800 rounded-xl">
-            <p className="text-zinc-400 text-sm mb-3">
-              Na ovoj lokaciji ({trenutnaLokacija?.name} — {trenutnaLokacija?.floor}) još nema Rack ormara.
-            </p>
-            <button
-              onClick={handleKreirajOrmar}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2 rounded-lg cursor-pointer"
-            >
-              + Kreiraj Rack ormar ovde
-            </button>
-          </div>
+
+            {/* FORMA ZA DODAVANJE NOVOG UREĐAJA SA BRZIM ŠABLONIMA */}
+            {prikaziNoviUredjaj && (
+              <form
+                onSubmit={handleDodajUredjaj}
+                className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 space-y-3"
+              >
+                <div className="pb-3 border-b border-zinc-800 flex flex-wrap items-center gap-3">
+                  <label className="text-xs font-mono text-emerald-400">
+                    Brzi šablon uređaja:
+                  </label>
+                  <select
+                    value={izabraniSablonId}
+                    onChange={(e) => handlePrimeniSablon(e.target.value)}
+                    className="flex-1 min-w-[240px] max-w-md bg-zinc-950 border border-emerald-500/40 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-emerald-400"
+                  >
+                    <option value="">-- Ručni unos ili izaberi gotov model --</option>
+                    {BRZI_SABLONI.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Tip uređaja</label>
+                    <select
+                      value={tipUredjaja}
+                      onChange={(e) => {
+                        const noviTip = e.target.value as TipUredjaja;
+                        setTipUredjaja(noviTip);
+                        if (noviTip === 'cable_mgmt' || noviTip === 'ups') {
+                          setBrojPortova(0);
+                        }
+                      }}
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                    >
+                      <option value="switch">Switch</option>
+                      <option value="patch_panel">Patch Panel</option>
+                      <option value="router">Router</option>
+                      <option value="firewall">Firewall</option>
+                      <option value="server">Server</option>
+                      <option value="nas">NAS / Storage</option>
+                      <option value="kvm">KVM Konzola</option>
+                      <option value="ups">UPS</option>
+                      <option value="cable_mgmt">Cable Management (Organizator)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Naziv uređaja</label>
+                    <input
+                      type="text"
+                      required
+                      value={nazivUredjaja}
+                      onChange={(e) => setNazivUredjaja(e.target.value)}
+                      placeholder="npr. MK-CCR2116 ili PP-01"
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Model (opciono)</label>
+                    <input
+                      type="text"
+                      value={modelUredjaja}
+                      onChange={(e) => setModelUredjaja(e.target.value)}
+                      placeholder="npr. MikroTik CCR2116-12G-4S+"
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-xs text-zinc-400 mb-1">Poz. U</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={52}
+                        value={pozicijaU}
+                        onChange={(e) => setPozicijaU(Number(e.target.value))}
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 mb-1">Visina</label>
+                      <select
+                        value={visinaU}
+                        onChange={(e) => setVisinaU(Number(e.target.value))}
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                      >
+                        <option value={1}>1U</option>
+                        <option value={2}>2U</option>
+                        <option value={3}>3U</option>
+                        <option value={4}>4U</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-zinc-400 mb-1">Portova</label>
+                      <select
+                        value={brojPortova}
+                        onChange={(e) => setBrojPortova(Number(e.target.value))}
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                      >
+                        <option value={0}>0</option>
+                        <option value={4}>4</option>
+                        <option value={8}>8</option>
+                        <option value={16}>16</option>
+                        <option value={24}>24</option>
+                        <option value={48}>48</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">
+                      Management IP adresa (opciono)
+                    </label>
+                    <input
+                      type="text"
+                      value={ipAdresaUredjaja}
+                      onChange={(e) => setIpAdresaUredjaja(e.target.value)}
+                      placeholder="npr. 10.10.1.1"
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">
+                      Serijski broj / S/N (opciono)
+                    </label>
+                    <input
+                      type="text"
+                      value={serijskiBrojUredjaja}
+                      onChange={(e) => setSerijskiBrojUredjaja(e.target.value)}
+                      placeholder="npr. HEC08X..."
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={dodavanjeUToku}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-4 rounded-lg text-sm cursor-pointer"
+                  >
+                    {dodavanjeUToku ? 'Dodavanje...' : 'Sačuvaj uređaj'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* VIZUELNI PRIKAZ RACK ORMARA */}
+            {trenutniOrmar ? (
+              <div className="bg-zinc-900/50 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm font-bold text-zinc-200">
+                      ORMAR: {trenutniOrmar.name}
+                    </span>
+                    {trenutnaLokacija && (
+                      <span className="text-xs font-mono text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded">
+                        {trenutnaLokacija.name} ({trenutnaLokacija.floor || 'Prizemlje'})
+                      </span>
+                    )}
+
+                    {ormarUkupnoPortova > 0 && (
+                      <div className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 px-3 py-1 rounded-lg text-xs font-mono">
+                        <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-zinc-300">
+                          Ukupno: <strong>{ormarUkupnoPortova}</strong>
+                        </span>
+                        <span className="text-zinc-600">|</span>
+                        <span className="text-emerald-400">
+                          Zauzeto: <strong>{ormarZauzetoPortova}</strong>
+                        </span>
+                        <span className="text-zinc-600">|</span>
+                        <span className="text-zinc-400">
+                          Slobodno: <strong>{ormarSlobodnoPortova}</strong>
+                        </span>
+                        {ormarKvarPortova > 0 && (
+                          <>
+                            <span className="text-zinc-600">|</span>
+                            <span className="text-red-400">
+                              Kvar: <strong>{ormarKvarPortova}</strong>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={() => setPrikaziQr(true)}
+                    className="flex items-center gap-1.5 font-mono text-xs bg-zinc-800 hover:bg-zinc-700 text-emerald-400 px-3 py-1.5 rounded-lg border border-zinc-700 cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    QR Nalepnica ({trenutniOrmar.qr_code_token})
+                  </button>
+                </div>
+
+                {sortiraniUredjaji.length > 0 ? (
+                  <div className="space-y-3">
+                    {sortiraniUredjaji.map((uredjaj) => (
+                      <SwitchUredjaj
+                        key={uredjaj.id}
+                        uredjaj={uredjaj}
+                        izabraniPortId={izabraniPort?.id}
+                        onKlikNaPort={(port: Port) => setIzabraniPort(port)}
+                        onIzmeniUredjaj={otvoriIzmenuUredjaja}
+                        onObrisiUredjaj={handleObrisiUredjaj}
+                        onNumerisiPatchPanel={handleNumerisiPatchPanel}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12 text-zinc-500 text-sm">
+                    Ormar je prazan. Klikni na <strong>&quot;+ Dodaj uređaj&quot;</strong> da ubaciš opremu.
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="text-center py-16 bg-zinc-900/40 border border-dashed border-zinc-800 rounded-xl">
+                <p className="text-zinc-400 text-sm mb-3">
+                  Na ovoj lokaciji ({trenutnaLokacija?.name} — {trenutnaLokacija?.floor}) još nema Rack ormara.
+                </p>
+                <button
+                  onClick={handleKreirajOrmar}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2 rounded-lg cursor-pointer"
+                >
+                  + Kreiraj Rack ormar ovde
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
 

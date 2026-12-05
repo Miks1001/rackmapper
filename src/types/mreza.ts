@@ -10,6 +10,8 @@ export type TipUredjaja =
   | 'cable_mgmt';
 
 export type StatusPorta = 'free' | 'active' | 'uplink' | 'reserved' | 'faulty';
+export type StatusIpAdrese = 'free' | 'active' | 'reserved' | 'dhcp';
+export type KategorijaPromene = 'network' | 'firewall' | 'server' | 'hardware' | 'maintenance';
 
 export interface Lokacija {
   id: string;
@@ -55,4 +57,41 @@ export interface RackOrmar {
   total_units: number;
   qr_code_token: string;
   devices?: Uredjaj[];
+}
+
+export interface IpSubnet {
+  id: string;
+  organization_id: string;
+  location_id?: string | null;
+  cidr: string;
+  vlan_id?: number | null;
+  name: string;
+  gateway?: string | null;
+  description?: string | null;
+}
+
+export interface IpAdresa {
+  id: string;
+  subnet_id: string;
+  ip_address: string;
+  status: StatusIpAdrese;
+  hostname?: string | null;
+  mac_address?: string | null;
+  description?: string | null;
+  device_id?: string | null;
+  port_id?: string | null;
+  updated_at?: string;
+  updated_by_email?: string | null;
+}
+
+export interface ChangeLogZapis {
+  id: string;
+  organization_id: string;
+  location_id?: string | null;
+  device_id?: string | null;
+  category: KategorijaPromene;
+  title: string;
+  details?: string | null;
+  author_email?: string | null;
+  created_at: string;
 }
