@@ -2,7 +2,20 @@
 
 import React from 'react';
 import { Uredjaj, Port, StatusPorta } from '@/types/mreza';
-import { Server, Network, Shield, Zap, Router, Pencil, Trash2 } from 'lucide-react';
+import {
+  Server,
+  Network,
+  Shield,
+  Zap,
+  Router,
+  Pencil,
+  Trash2,
+  HardDrive,
+  Monitor,
+  GripHorizontal,
+  Hash,
+  ExternalLink,
+} from 'lucide-react';
 
 interface SwitchUredjajProps {
   uredjaj: Uredjaj;
@@ -10,6 +23,7 @@ interface SwitchUredjajProps {
   onKlikNaPort: (port: Port) => void;
   onIzmeniUredjaj: (uredjaj: Uredjaj) => void;
   onObrisiUredjaj: (uredjaj: Uredjaj) => void;
+  onNumerisiPatchPanel?: (uredjaj: Uredjaj) => void;
 }
 
 const bojeStatusa: Record<StatusPorta, string> = {
@@ -26,12 +40,12 @@ export default function SwitchUredjaj({
   onKlikNaPort,
   onIzmeniUredjaj,
   onObrisiUredjaj,
+  onNumerisiPatchPanel,
 }: SwitchUredjajProps) {
   const sortiraniPortovi = [...(uredjaj.ports || [])].sort(
     (a, b) => a.port_number - b.port_number
   );
 
-  // Statistika zauzetosti za ovaj uređaj
   const ukupnoPortova = sortiraniPortovi.length;
   const zauzetoPortova = sortiraniPortovi.filter(
     (p) => p.status === 'active' || p.status === 'uplink' || p.status === 'reserved'
@@ -42,6 +56,8 @@ export default function SwitchUredjaj({
     ukupnoPortova > 0 ? Math.round((zauzetoPortova / ukupnoPortova) * 100) : 0;
 
   const jePatchPanel = uredjaj.device_type === 'patch_panel';
+  const jeOrganizator = uredjaj.device_type === 'cable_mgmt';
+  const visinaU = uredjaj.u_height || 1;
 
   const imaSfpUplink =
     uredjaj.device_type === 'switch' &&
@@ -71,12 +87,17 @@ export default function SwitchUredjaj({
         return <Router className="w-4 h-4 text-blue-400" />;
       case 'ups':
         return <Zap className="w-4 h-4 text-amber-400" />;
+      case 'nas':
+        return <HardDrive className="w-4 h-4 text-purple-400" />;
+      case 'kvm':
+        return <Monitor className="w-4 h-4 text-cyan-400" />;
+      case 'cable_mgmt':
+        return <GripHorizontal className="w-4 h-4 text-zinc-400" />;
       default:
-        return <Server className="w-4 h-4 text-zinc-400" />;
+        return <Server className="w-4 h-4 text-sky-400" />;
     }
   };
 
-  // Na Patch Panelu prikazujemo prilagođeni broj iz port_label (npr. "115" umesto "PP-45")
   const dohvatiPrikazaniBroj = (port: Port, jeSfp: boolean) => {
     if (jeSfp) return `S${port.port_number - uredjaj.port_count}`;
     if (jePatchPanel && port.port_label) {
@@ -95,7 +116,8 @@ export default function SwitchUredjaj({
         key={port.id}
         type="button"
         onClick={() => onKlikNaPort(port)}
-        title={`${port.port_label}${port.vlan_id ? ` | VLAN ${port.vlan_id}` : ''}${ port.endpoint_label ? ` \vert{} ${port.endpoint_label}` : ''
+        title={`${port.port_label}${port.vlan_id ? ` | VLAN ${port.vlan_id}` : ''}${
+          port.endpoint_label ? ` | ${port.endpoint_label}` : ''
         }`}
         className={`relative min-w-[38px] px-1 h-10 rounded border flex flex-col items-center justify-center transition-all cursor-pointer select-none ${
           bojeStatusa[port.status]
@@ -128,13 +150,51 @@ export default function SwitchUredjaj({
     );
   };
 
+  // Kompaktan prikaz za Cable Management (Organizator kablova)
+  if (jeOrganizator) {
+    return (
+      <div className="bg-zinc-900/80 border border-zinc-800 rounded-lg px-3 py-2 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="px-2 py-0.5 text-xs font-mono font-bold bg-zinc-800 text-zinc-400 rounded border border-zinc-700">
+            U{uredjaj.u_position}
+          </span>
+          {renderIkonica()}
+          <span className="font-mono text-xs text-zinc-400">{uredjaj.name}</span>
+          <span className="text-[11px] text-zinc-600 hidden sm:inline">
+            — Horizontalni organizator kablova (1U) —
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onIzmeniUredjaj(uredjaj)}
+            className="p-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+          >
+            <Pencil className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onObrisiUredjaj(uredjaj)}
+            className="p-1 rounded bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-lg p-3 shadow-lg">
+    <div
+      className={`bg-zinc-900 border border-zinc-700 rounded-lg p-3 shadow-lg ${
+        visinaU >= 4 ? 'py-6' : visinaU >= 2 ? 'py-4' : ''
+      }`}
+    >
       {/* Gornja traka uređaja */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-zinc-800">
         <div className="flex flex-wrap items-center gap-2">
           <span className="px-2 py-0.5 text-xs font-mono font-bold bg-zinc-800 text-zinc-300 rounded border border-zinc-700">
-            U{uredjaj.u_position}
+            U{uredjaj.u_position} {visinaU > 1 ? `(${visinaU}U)` : ''}
           </span>
           {renderIkonica()}
           <span className="font-mono font-bold text-sm text-white">
@@ -144,7 +204,27 @@ export default function SwitchUredjaj({
             <span className="text-xs text-zinc-400">({uredjaj.model})</span>
           )}
 
-          {/* STATISTIKA ZAUZETOSTI UREĐAJA */}
+          {/* IP adresa i Serijski broj ako su uneti */}
+          {uredjaj.ip_address && (
+            <a
+              href={`http://${uredjaj.ip_address}`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 text-[11px] font-mono bg-sky-950/60 text-sky-300 border border-sky-700/60 px-2 py-0.5 rounded hover:bg-sky-900/60"
+              title="Otvori IP adresu uređaja u novom tabu"
+            >
+              IP: {uredjaj.ip_address}
+              <ExternalLink className="w-2.5 h-2.5" />
+            </a>
+          )}
+
+          {uredjaj.serial_number && (
+            <span className="text-[11px] font-mono bg-zinc-950 text-zinc-400 border border-zinc-800 px-2 py-0.5 rounded">
+              S/N: {uredjaj.serial_number}
+            </span>
+          )}
+
+          {/* Statistika zauzetosti uređaja */}
           {ukupnoPortova > 0 && (
             <div className="flex items-center gap-2 ml-1 bg-zinc-950 border border-zinc-800 px-2.5 py-0.5 rounded-full text-[11px] font-mono">
               <span className="text-emerald-400 font-semibold">
@@ -168,28 +248,26 @@ export default function SwitchUredjaj({
           )}
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="hidden lg:flex items-center gap-3 text-[11px] text-zinc-400">
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" /> Aktivan
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-blue-500" /> Uplink/SFP
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-zinc-500" /> Slobodan
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-red-500" /> Kvar
-            </span>
-          </div>
+        <div className="flex items-center gap-2">
+          {/* Dugme za grupno numerisanje celog Patch Panela */}
+          {jePatchPanel && onNumerisiPatchPanel && (
+            <button
+              type="button"
+              onClick={() => onNumerisiPatchPanel(uredjaj)}
+              title="Automatski numeriši sve portove na ovom Patch Panelu od željenog broja (npr. 101)"
+              className="flex items-center gap-1 text-xs font-mono bg-zinc-800 hover:bg-emerald-950 text-emerald-400 border border-zinc-700 hover:border-emerald-500 px-2.5 py-1 rounded cursor-pointer"
+            >
+              <Hash className="w-3.5 h-3.5" />
+              Numeriši
+            </button>
+          )}
 
           {/* Dugmad za izmenu i brisanje uređaja */}
           <div className="flex items-center gap-1 border-l border-zinc-800 pl-2">
             <button
               type="button"
               onClick={() => onIzmeniUredjaj(uredjaj)}
-              title="Izmeni naziv, model ili U poziciju uređaja"
+              title="Izmeni uređaj (naziv, IP, S/N, visinu U)"
               className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -237,8 +315,8 @@ export default function SwitchUredjaj({
           </div>
         </div>
       ) : (
-        <div className="text-xs text-zinc-500 italic py-2">
-          Ovaj uređaj nema definisane mrežne portove (npr. UPS ili server).
+        <div className="text-xs text-zinc-500 italic py-1">
+          Uređaj bez patch/switch portova ({uredjaj.device_type.toUpperCase()}).
         </div>
       )}
     </div>

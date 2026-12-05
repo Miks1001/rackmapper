@@ -1,4 +1,14 @@
-export type TipUredjaja = 'switch' | 'patch_panel' | 'router' | 'firewall' | 'ups' | 'server';
+export type TipUredjaja =
+  | 'switch'
+  | 'patch_panel'
+  | 'router'
+  | 'firewall'
+  | 'ups'
+  | 'server'
+  | 'nas'
+  | 'kvm'
+  | 'cable_mgmt';
+
 export type StatusPorta = 'free' | 'active' | 'uplink' | 'reserved' | 'faulty';
 
 export interface Lokacija {
@@ -32,6 +42,8 @@ export interface Uredjaj {
   u_position: number;
   u_height?: number;
   port_count: number;
+  ip_address?: string | null;
+  serial_number?: string | null;
   ports?: Port[];
 }
 
