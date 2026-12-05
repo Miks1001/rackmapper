@@ -2,7 +2,15 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Users, X, UserPlus, Loader2, CheckCircle2, ShieldCheck } from 'lucide-react';
+import {
+  Users,
+  X,
+  UserPlus,
+  UserMinus,
+  Loader2,
+  CheckCircle2,
+  ShieldCheck,
+} from 'lucide-react';
 
 interface TimModalProps {
   orgId: string;
@@ -18,15 +26,23 @@ interface ClanTima {
 
 export default function TimModal({ orgId, orgNaziv, onZatvori }: TimModalProps) {
   const [clanovi, setClanovi] = useState<ClanTima[]>([]);
+  const [trenutniUserId, setTrenutniUserId] = useState<string | null>(null);
   const [ucitavanje, setUcitavanje] = useState(true);
   const [noviEmail, setNoviEmail] = useState('');
   const [dodavanje, setDodavanje] = useState(false);
+  const [izbacivanjeId, setIzbacivanjeId] = useState<string | null>(null);
   const [poruka, setPoruka] = useState<string | null>(null);
   const [greska, setGreska] = useState<string | null>(null);
 
   const ucitajClanove = useCallback(async () => {
     if (!orgId) return;
     setUcitavanje(true);
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    setTrenutniUserId(user?.id || null);
+
     const { data, error } = await supabase.rpc('dohvati_clanove_tima', {
       org_uuid: orgId,
     });
@@ -39,6 +55,10 @@ export default function TimModal({ orgId, orgNaziv, onZatvori }: TimModalProps) 
   useEffect(() => {
     ucitajClanove();
   }, [ucitajClanove]);
+
+  const jeTrenutniOwner = clanovi.some(
+    (c) => c.user_id === trenutniUserId && c.role === 'owner'
+  );
 
   const handleDodajClana = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,6 +82,32 @@ export default function TimModal({ orgId, orgNaziv, onZatvori }: TimModalProps) 
 
     setPoruka(String(data || 'Član tima je uspešno dodat!'));
     setNoviEmail('');
+    ucitajClanove();
+  };
+
+  const handleIzbaciClana = async (clan: ClanTima) => {
+    const potvrda = window.confirm(
+      `Da li si siguran da želiš da izbaciš korisnika "${clan.email}" iz ovog workspace-a?\n\nKorisnik odmah gubi pristup svim zgradama, ormarima, IP subnetima i dnevniku promena.`
+    );
+    if (!potvrda) return;
+
+    setIzbacivanjeId(clan.user_id);
+    setPoruka(null);
+    setGreska(null);
+
+    const { data, error } = await supabase.rpc('izbaci_clana_tima', {
+      ciljni_user_id: clan.user_id,
+      org_uuid: orgId,
+    });
+
+    setIzbacivanjeId(null);
+
+    if (error) {
+      setGreska(error.message);
+      return;
+    }
+
+    setPoruka(String(data || 'Član tima je uklonjen.'));
     ucitajClanove();
   };
 
@@ -133,19 +179,53 @@ export default function TimModal({ orgId, orgNaziv, onZatvori }: TimModalProps) 
               <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
             </div>
           ) : (
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {clanovi.map((c) => (
-                <div
-                  key={c.user_id}
-                  className="flex items-center justify-between p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs"
-                >
-                  <span className="font-medium text-zinc-200">{c.email}</span>
-                  <span className="flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-emerald-400 uppercase">
-                    <ShieldCheck className="w-3 h-3" />
-                    {c.role}
-                  </span>
-                </div>
-              ))}
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {clanovi.map((c) => {
+                const mozeIzbaciti =
+                  jeTrenutniOwner &&
+                  c.role !== 'owner' &&
+                  c.user_id !== trenutniUserId;
+
+                return (
+                  <div
+                    key={c.user_id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs"
+                  >
+                    <span className="font-medium text-zinc-200 truncate">
+                      {c.email}
+                    </span>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded uppercase ${
+                          c.role === 'owner'
+                            ? 'bg-amber-950/70 text-amber-300 border border-amber-600/40'
+                            : 'bg-zinc-800 text-emerald-400'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                        {c.role}
+                      </span>
+
+                      {mozeIzbaciti && (
+                        <button
+                          type="button"
+                          onClick={() => handleIzbaciClana(c)}
+                          disabled={izbacivanjeId === c.user_id}
+                          title={`Izbaci ${c.email} iz tima`}
+                          className="p-1.5 rounded bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 border border-zinc-700 hover:border-red-800 cursor-pointer"
+                        >
+                          {izbacivanjeId === c.user_id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <UserMinus className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
