@@ -31,6 +31,7 @@ export interface Port {
   photo_url?: string | null;
   connected_port_id?: string | null;
   updated_at?: string;
+  updated_by_email?: string | null;
 }
 
 export interface Uredjaj {

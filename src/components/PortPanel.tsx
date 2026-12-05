@@ -3,12 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import { Port, StatusPorta, Uredjaj } from '@/types/mreza';
 import { supabase } from '@/lib/supabase';
-import { X, Save, Camera, Trash2, Loader2, CheckCircle2, Cable } from 'lucide-react';
+import { X, Save, Camera, Trash2, Loader2, CheckCircle2, Cable, Clock } from 'lucide-react';
 
 interface PortPanelProps {
   port: Port | null;
   orgId: string;
   rackId: string;
+  userEmail?: string;
   sviUredjaji: Uredjaj[];
   onZatvori: () => void;
   onSacuvano: () => void;
@@ -18,6 +19,7 @@ export default function PortPanel({
   port,
   orgId,
   rackId,
+  userEmail,
   sviUredjaji,
   onZatvori,
   onSacuvano,
@@ -36,7 +38,6 @@ export default function PortPanel({
   const [uploadSlike, setUploadSlike] = useState(false);
   const [poruka, setPoruka] = useState<string | null>(null);
 
-  // Proveravamo da li ovaj port pripada Patch Panelu
   const trenutniUredjaj = port
     ? sviUredjaji.find((u) => u.id === port.device_id)
     : undefined;
@@ -45,7 +46,6 @@ export default function PortPanel({
   useEffect(() => {
     if (!port) return;
     setStatus(port.status);
-    // Ako je Patch Panel i ima podrazumevani "PP-45", očistimo ga na "45" radi lakše izmene u npr. "115"
     if (jePatchPanel && port.port_label?.startsWith('PP-')) {
       setPortLabel(port.port_label.replace(/^PP-0?/, ''));
     } else {
@@ -133,11 +133,16 @@ export default function PortPanel({
 
     const noviConnectedId = connectedPortId || null;
     const stariConnectedId = port.connected_port_id || null;
+    const sadaIso = new Date().toISOString();
 
     if (stariConnectedId && stariConnectedId !== noviConnectedId) {
       await supabase
         .from('ports')
-        .update({ connected_port_id: null })
+        .update({
+          connected_port_id: null,
+          updated_at: sadaIso,
+          updated_by_email: userEmail || null,
+        })
         .eq('id', stariConnectedId);
     }
 
@@ -147,6 +152,8 @@ export default function PortPanel({
         .update({
           connected_port_id: port.id,
           status: status === 'free' ? 'active' : status,
+          updated_at: sadaIso,
+          updated_by_email: userEmail || null,
         })
         .eq('id', noviConnectedId);
     }
@@ -160,7 +167,8 @@ export default function PortPanel({
       notes: notes.trim() || null,
       connected_port_id: noviConnectedId,
       photo_url: photoUrl,
-      updated_at: new Date().toISOString(),
+      updated_at: sadaIso,
+      updated_by_email: userEmail || null,
     };
 
     const { error } = await supabase
@@ -178,6 +186,16 @@ export default function PortPanel({
     setPoruka('Sačuvano!');
     onSacuvano();
   };
+
+  const formatiranDatum = port.updated_at
+    ? new Date(port.updated_at).toLocaleString('sr-RS', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
@@ -260,7 +278,6 @@ export default function PortPanel({
             </select>
           </div>
 
-          {/* Ako je Patch Panel, prikazujemo samo prilagodljivi broj porta; za Switch prikazujemo Interfejs + VLAN */}
           {jePatchPanel ? (
             <div>
               <label className="block text-xs font-medium text-emerald-400 mb-1">
@@ -273,9 +290,6 @@ export default function PortPanel({
                 placeholder="npr. 115 ili A-12"
                 className="w-full bg-zinc-950 border border-emerald-500/60 rounded-lg px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-400"
               />
-              <p className="text-[11px] text-zinc-500 mt-1">
-                Ovaj broj će se direktno prikazati na kockici porta na Patch Panelu.
-              </p>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
@@ -321,7 +335,7 @@ export default function PortPanel({
             />
           </div>
 
-          {/* MAC adresa (samo za aktivne mrežne uređaje, ne za pasivni Patch Panel) */}
+          {/* MAC adresa */}
           {!jePatchPanel && (
             <div>
               <label className="block text-xs font-medium text-zinc-400 mb-1">
@@ -416,6 +430,23 @@ export default function PortPanel({
             <div className="flex items-center gap-2 text-emerald-400 text-xs justify-center pt-1">
               <CheckCircle2 className="w-4 h-4" />
               {poruka}
+            </div>
+          )}
+
+          {/* Istorija poslednje izmene (Audit trail) */}
+          {(port.updated_by_email || formatiranDatum) && (
+            <div className="pt-4 mt-4 border-t border-zinc-800/80 flex items-center gap-2 text-[11px] text-zinc-500">
+              <Clock className="w-3.5 h-3.5 shrink-0 text-zinc-600" />
+              <span>
+                Poslednja izmena:{' '}
+                {port.updated_by_email && (
+                  <strong className="text-zinc-400 font-normal">
+                    {port.updated_by_email}
+                  </strong>
+                )}
+                {port.updated_by_email && formatiranDatum ? ' • ' : ''}
+                {formatiranDatum}
+              </span>
             </div>
           )}
         </form>

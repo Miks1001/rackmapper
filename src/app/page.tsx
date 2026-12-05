@@ -30,6 +30,82 @@ import {
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 
+interface SablonUredjaja {
+  id: string;
+  label: string;
+  tip: TipUredjaja;
+  nazivPrefiks: string;
+  model: string;
+  visinaU: number;
+  portovi: number;
+}
+
+const BRZI_SABLONI: SablonUredjaja[] = [
+  {
+    id: 'mk-ccr2116',
+    label: 'MikroTik CCR2116-12G-4S+ (16 portova, 1U)',
+    tip: 'router',
+    nazivPrefiks: 'MK-CCR2116',
+    model: 'MikroTik CCR2116-12G-4S+',
+    visinaU: 1,
+    portovi: 16,
+  },
+  {
+    id: 'cisco-9200l-48',
+    label: 'Cisco Catalyst 9200L-48P-4G (48+4 portova, 1U)',
+    tip: 'switch',
+    nazivPrefiks: 'SW-CORE',
+    model: 'Cisco Catalyst 9200L-48P-4G',
+    visinaU: 1,
+    portovi: 48,
+  },
+  {
+    id: 'cisco-9200l-24',
+    label: 'Cisco Catalyst 9200L-24P-4G (24+4 portova, 1U)',
+    tip: 'switch',
+    nazivPrefiks: 'SW-ACCESS',
+    model: 'Cisco Catalyst 9200L-24P-4G',
+    visinaU: 1,
+    portovi: 24,
+  },
+  {
+    id: 'pp-24',
+    label: 'Patch Panel 24-Port Cat6 (1U)',
+    tip: 'patch_panel',
+    nazivPrefiks: 'PP-01',
+    model: 'Cat6 24-Port UTP',
+    visinaU: 1,
+    portovi: 24,
+  },
+  {
+    id: 'pp-48',
+    label: 'Patch Panel 48-Port Cat6 (2U)',
+    tip: 'patch_panel',
+    nazivPrefiks: 'PP-01',
+    model: 'Cat6 48-Port UTP',
+    visinaU: 2,
+    portovi: 48,
+  },
+  {
+    id: 'cable-mgmt',
+    label: 'Organizator kablova / Cable Management (1U)',
+    tip: 'cable_mgmt',
+    nazivPrefiks: 'ORG-01',
+    model: '19" 1U Brush/Ring',
+    visinaU: 1,
+    portovi: 0,
+  },
+  {
+    id: 'ups-2u',
+    label: 'APC Smart-UPS 3000VA RM (2U)',
+    tip: 'ups',
+    nazivPrefiks: 'UPS-01',
+    model: 'APC Smart-UPS 3000VA',
+    visinaU: 2,
+    portovi: 0,
+  },
+];
+
 export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [ucitavanje, setUcitavanje] = useState(true);
@@ -74,6 +150,7 @@ export default function HomePage() {
 
   // Dodavanje novog uređaja
   const [prikaziNoviUredjaj, setPrikaziNoviUredjaj] = useState(false);
+  const [izabraniSablonId, setIzabraniSablonId] = useState('');
   const [nazivUredjaja, setNazivUredjaja] = useState('');
   const [modelUredjaja, setModelUredjaja] = useState('');
   const [tipUredjaja, setTipUredjaja] = useState<TipUredjaja>('switch');
@@ -230,7 +307,19 @@ export default function HomePage() {
     }
   };
 
-  // Obrada skeniranog QR koda kamerom unutar aplikacije
+  // Primena brzog šablona u formi za novi uređaj
+  const handlePrimeniSablon = (sablonId: string) => {
+    setIzabraniSablonId(sablonId);
+    const sablon = BRZI_SABLONI.find((s) => s.id === sablonId);
+    if (!sablon) return;
+
+    setTipUredjaja(sablon.tip);
+    setNazivUredjaja(sablon.nazivPrefiks);
+    setModelUredjaja(sablon.model);
+    setVisinaU(sablon.visinaU);
+    setBrojPortova(sablon.portovi);
+  };
+
   const handleQrSkeniran = (token: string) => {
     setPrikaziQrSkener(false);
     const pogodjenOrmar = ormari.find((o) => o.qr_code_token === token);
@@ -455,6 +544,7 @@ export default function HomePage() {
       return;
     }
 
+    setIzabraniSablonId('');
     setNazivUredjaja('');
     setModelUredjaja('');
     setIpAdresaUredjaja('');
@@ -518,7 +608,6 @@ export default function HomePage() {
     ucitajPodatke();
   };
 
-  // Grupno numerisanje Patch Panela od početnog broja (npr. 101)
   const handleNumerisiPatchPanel = async (uredjaj: Uredjaj) => {
     const unos = prompt(
       `Unesi početni broj za numerisanje svih ${uredjaj.port_count} portova na Patch Panelu "${uredjaj.name}" (npr. 101):`,
@@ -539,7 +628,11 @@ export default function HomePage() {
     for (let i = 0; i < sortirani.length; i++) {
       await supabase
         .from('ports')
-        .update({ port_label: String(pocetniBroj + i) })
+        .update({
+          port_label: String(pocetniBroj + i),
+          updated_at: new Date().toISOString(),
+          updated_by_email: user?.email || null,
+        })
         .eq('id', sortirani[i].id);
     }
 
@@ -573,6 +666,7 @@ export default function HomePage() {
       'Krajnja Tacka / Uticnica',
       'MAC Adresa',
       'Napomena',
+      'Poslednja Izmena',
     ];
 
     const redovi: string[][] = [];
@@ -608,6 +702,7 @@ export default function HomePage() {
           p.endpoint_label || '',
           p.mac_address || '',
           p.notes || '',
+          p.updated_by_email || '',
         ]);
       });
     });
@@ -731,7 +826,6 @@ export default function HomePage() {
     (a, b) => b.u_position - a.u_position
   );
 
-  // Zbirna statistika za ceo trenutno otvoreni Rack ormar
   let ormarUkupnoPortova = 0;
   let ormarZauzetoPortova = 0;
   let ormarSlobodnoPortova = 0;
@@ -750,7 +844,6 @@ export default function HomePage() {
     });
   });
 
-  // GLOBALNA PRETRAGA KROZ SVE ZGRADE, SPRATOVE I ORMARE
   const globalniRezultati: {
     lokacija?: Lokacija;
     ormar: RackOrmar;
@@ -829,10 +922,9 @@ export default function HomePage() {
 
       {/* GLAVNI SADRŽAJ */}
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
-        {/* TRAKA ZA IZBOR, IZMENU I BRISANJE ZGRADE / SPRATA I ORMARA */}
+        {/* TRAKA ZA IZBOR ZGRADE / SPRATA I ORMARA */}
         <div className="bg-zinc-900 p-4 rounded-xl border border-zinc-800 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Zgrada i Sprat */}
             <div className="flex flex-wrap items-center gap-1.5">
               <MapPin className="w-4 h-4 text-emerald-400 mr-1" />
               {lokacije.length > 0 ? (
@@ -878,7 +970,6 @@ export default function HomePage() {
               </button>
             </div>
 
-            {/* Ormar na izabranoj lokaciji */}
             <div className="flex flex-wrap items-center gap-1.5">
               <Layers className="w-4 h-4 text-emerald-400 mr-1" />
               {ormariNaIzabranojLokaciji.length > 0 ? (
@@ -925,7 +1016,6 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Forma za dodavanje nove lokacije */}
           {prikaziNovuLokaciju && (
             <form
               onSubmit={handleKreirajLokaciju}
@@ -1010,7 +1100,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* REZULTATI GLOBALNE PRETRAGE KROZ CELU FIRMU */}
+        {/* REZULTATI GLOBALNE PRETRAGE */}
         {pretraga.trim().length > 0 && (
           <div className="bg-zinc-900 border border-emerald-500/40 rounded-xl p-4">
             <h3 className="text-xs font-mono text-emerald-400 mb-2">
@@ -1051,12 +1141,31 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* PROŠIRENA FORMA ZA DODAVANJE NOVOG UREĐAJA */}
+        {/* FORMA ZA DODAVANJE NOVOG UREĐAJA SA BRZIM ŠABLONIMA */}
         {prikaziNoviUredjaj && (
           <form
             onSubmit={handleDodajUredjaj}
             className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 space-y-3"
           >
+            {/* Brzi šablon */}
+            <div className="pb-3 border-b border-zinc-800 flex flex-wrap items-center gap-3">
+              <label className="text-xs font-mono text-emerald-400">
+                Brzi šablon uređaja:
+              </label>
+              <select
+                value={izabraniSablonId}
+                onChange={(e) => handlePrimeniSablon(e.target.value)}
+                className="flex-1 min-w-[240px] max-w-md bg-zinc-950 border border-emerald-500/40 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-emerald-400"
+              >
+                <option value="">-- Ručni unos ili izaberi gotov model --</option>
+                {BRZI_SABLONI.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="grid sm:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs text-zinc-400 mb-1">Tip uređaja</label>
@@ -1090,7 +1199,7 @@ export default function HomePage() {
                   required
                   value={nazivUredjaja}
                   onChange={(e) => setNazivUredjaja(e.target.value)}
-                  placeholder="npr. SRV-DC01 ili PP-01"
+                  placeholder="npr. MK-CCR2116 ili PP-01"
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
@@ -1101,7 +1210,7 @@ export default function HomePage() {
                   type="text"
                   value={modelUredjaja}
                   onChange={(e) => setModelUredjaja(e.target.value)}
-                  placeholder="npr. Dell PowerEdge R740"
+                  placeholder="npr. MikroTik CCR2116-12G-4S+"
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
@@ -1158,7 +1267,7 @@ export default function HomePage() {
                   type="text"
                   value={ipAdresaUredjaja}
                   onChange={(e) => setIpAdresaUredjaja(e.target.value)}
-                  placeholder="npr. 10.10.1.15"
+                  placeholder="npr. 10.10.1.1"
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
                 />
               </div>
@@ -1171,7 +1280,7 @@ export default function HomePage() {
                   type="text"
                   value={serijskiBrojUredjaja}
                   onChange={(e) => setSerijskiBrojUredjaja(e.target.value)}
-                  placeholder="npr. FCW2345L09K"
+                  placeholder="npr. HEC08X..."
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
                 />
               </div>
@@ -1187,7 +1296,7 @@ export default function HomePage() {
           </form>
         )}
 
-        {/* VIZUELNI PRIKAZ RACK ORMARA SA UREĐAJIMA I ZBIRNOM STATISTIKOM */}
+        {/* VIZUELNI PRIKAZ RACK ORMARA */}
         {trenutniOrmar ? (
           <div className="bg-zinc-900/50 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
@@ -1478,6 +1587,7 @@ export default function HomePage() {
           port={izabraniPort}
           orgId={orgId}
           rackId={trenutniOrmar.id}
+          userEmail={user.email}
           sviUredjaji={sortiraniUredjaji}
           onZatvori={() => setIzabraniPort(null)}
           onSacuvano={() => {
