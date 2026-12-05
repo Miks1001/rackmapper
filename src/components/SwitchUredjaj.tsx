@@ -2,12 +2,14 @@
 
 import React from 'react';
 import { Uredjaj, Port, StatusPorta } from '@/types/mreza';
-import { Server, Network, Shield, Zap, Router } from 'lucide-react';
+import { Server, Network, Shield, Zap, Router, Pencil, Trash2 } from 'lucide-react';
 
 interface SwitchUredjajProps {
   uredjaj: Uredjaj;
   izabraniPortId?: string;
   onKlikNaPort: (port: Port) => void;
+  onIzmeniUredjaj: (uredjaj: Uredjaj) => void;
+  onObrisiUredjaj: (uredjaj: Uredjaj) => void;
 }
 
 const bojeStatusa: Record<StatusPorta, string> = {
@@ -22,12 +24,13 @@ export default function SwitchUredjaj({
   uredjaj,
   izabraniPortId,
   onKlikNaPort,
+  onIzmeniUredjaj,
+  onObrisiUredjaj,
 }: SwitchUredjajProps) {
   const sortiraniPortovi = [...(uredjaj.ports || [])].sort(
     (a, b) => a.port_number - b.port_number
   );
 
-  // Ako je switch i ima +4 uplink porta, odvajamo glavne portove od 4 SFP porta
   const imaSfpUplink =
     uredjaj.device_type === 'switch' &&
     sortiraniPortovi.length === uredjaj.port_count + 4;
@@ -40,11 +43,9 @@ export default function SwitchUredjaj({
     ? sortiraniPortovi.slice(uredjaj.port_count)
     : [];
 
-  // Raspored u 2 reda za glavne portove (neparni gore, parni dole)
   const gornjiRed = glavniPortovi.filter((_, idx) => idx % 2 === 0);
   const donjiRed = glavniPortovi.filter((_, idx) => idx % 2 === 1);
 
-  // Raspored u 2x2 blok za 4 SFP porta
   const sfpGornji = sfpPortovi.filter((_, idx) => idx % 2 === 0);
   const sfpDonji = sfpPortovi.filter((_, idx) => idx % 2 === 1);
 
@@ -81,21 +82,18 @@ export default function SwitchUredjaj({
           {jeSfp ? `S${port.port_number - uredjaj.port_count}` : port.port_number}
         </span>
 
-        {/* Vizuelni prikaz RJ45 ili SFP kaveza */}
         <div
           className={`w-4 h-2.5 mt-1 rounded-xs border border-current opacity-60 ${
             jeSfp ? 'bg-blue-950/60' : 'bg-black/40'
           }`}
         />
 
-        {/* Mala oznaka za VLAN ako je unet */}
         {port.vlan_id && (
           <span className="text-[8px] font-mono leading-none mt-0.5 text-white/90">
             v{port.vlan_id}
           </span>
         )}
 
-        {/* Tačkica ako port ima sliku ili napomenu */}
         {(port.photo_url || port.notes) && (
           <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-400 border border-zinc-950" />
         )}
@@ -105,7 +103,7 @@ export default function SwitchUredjaj({
 
   return (
     <div className="bg-zinc-900 border border-zinc-700 rounded-lg p-3 shadow-lg">
-      {/* Gornja traka uređaja (U pozicija, Naziv, Model, Legenda) */}
+      {/* Gornja traka uređaja */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-zinc-800">
         <div className="flex items-center gap-2">
           <span className="px-2 py-0.5 text-xs font-mono font-bold bg-zinc-800 text-zinc-300 rounded border border-zinc-700">
@@ -120,19 +118,41 @@ export default function SwitchUredjaj({
           )}
         </div>
 
-        <div className="flex items-center gap-3 text-[11px] text-zinc-400">
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" /> Aktivan
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-blue-500" /> Uplink/SFP
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-zinc-500" /> Slobodan
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-red-500" /> Kvar
-          </span>
+        <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-3 text-[11px] text-zinc-400">
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" /> Aktivan
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-blue-500" /> Uplink/SFP
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-zinc-500" /> Slobodan
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-red-500" /> Kvar
+            </span>
+          </div>
+
+          {/* Dugmad za izmenu i brisanje uređaja */}
+          <div className="flex items-center gap-1 border-l border-zinc-800 pl-2">
+            <button
+              type="button"
+              onClick={() => onIzmeniUredjaj(uredjaj)}
+              title="Izmeni naziv, model ili U poziciju uređaja"
+              className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onObrisiUredjaj(uredjaj)}
+              title="Obriši ovaj uređaj"
+              className="p-1.5 rounded bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -140,7 +160,6 @@ export default function SwitchUredjaj({
       {glavniPortovi.length > 0 ? (
         <div className="overflow-x-auto pb-1">
           <div className="inline-flex items-center gap-3 bg-zinc-950 p-2.5 rounded border border-zinc-800">
-            {/* Glavni access portovi */}
             <div className="flex flex-col gap-1.5">
               <div className="flex gap-1.5">
                 {gornjiRed.map((port) => renderPortDugme(port, false))}
@@ -152,7 +171,6 @@ export default function SwitchUredjaj({
               )}
             </div>
 
-            {/* Odvojeni 4 SFP / Trunk Uplink portovi sa desne strane */}
             {sfpPortovi.length > 0 && (
               <>
                 <div className="w-px h-20 bg-zinc-800 mx-1" />

@@ -19,6 +19,9 @@ import {
   FileCode2,
   Download,
   MapPin,
+  Pencil,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 
@@ -33,7 +36,7 @@ export default function HomePage() {
   const [jeRegistracija, setJeRegistracija] = useState(false);
   const [authGreska, setAuthGreska] = useState<string | null>(null);
 
-  // Podaci iz baze (Firma -> Lokacije/Spratovi -> Ormari)
+  // Podaci iz baze
   const [orgId, setOrgId] = useState<string>('');
   const [orgNaziv, setOrgNaziv] = useState<string>('');
   const [lokacije, setLokacije] = useState<Lokacija[]>([]);
@@ -41,21 +44,28 @@ export default function HomePage() {
   const [ormari, setOrmari] = useState<RackOrmar[]>([]);
   const [izabraniOrmarId, setIzabraniOrmarId] = useState<string>('');
 
-  // Izabrani port za desni panel, QR modal i Config Import modal
+  // Modali
   const [izabraniPort, setIzabraniPort] = useState<Port | null>(null);
   const [prikaziQr, setPrikaziQr] = useState(false);
   const [prikaziConfigImport, setPrikaziConfigImport] = useState(false);
 
-  // Modal za dodavanje nove lokacije (Zgrada + Sprat)
+  // Dodavanje nove lokacije
   const [prikaziNovuLokaciju, setPrikaziNovuLokaciju] = useState(false);
   const [nazivZgrade, setNazivZgrade] = useState('');
   const [spratLokacije, setSpratLokacije] = useState('');
   const [cuvanjeLokacije, setCuvanjeLokacije] = useState(false);
 
-  // Pretraga
-  const [pretraga, setPretraga] = useState('');
+  // Izmena postojeće lokacije
+  const [lokacijaZaIzmenu, setLokacijaZaIzmenu] = useState<Lokacija | null>(null);
+  const [editZgrada, setEditZgrada] = useState('');
+  const [editSprat, setEditSprat] = useState('');
 
-  // Modal za dodavanje novog uređaja (Switch / Patch Panel)
+  // Izmena postojećeg ormara
+  const [ormarZaIzmenu, setOrmarZaIzmenu] = useState<RackOrmar | null>(null);
+  const [editOrmarNaziv, setEditOrmarNaziv] = useState('');
+  const [editOrmarUnits, setEditOrmarUnits] = useState(42);
+
+  // Dodavanje novog uređaja
   const [prikaziNoviUredjaj, setPrikaziNoviUredjaj] = useState(false);
   const [nazivUredjaja, setNazivUredjaja] = useState('');
   const [modelUredjaja, setModelUredjaja] = useState('');
@@ -64,7 +74,16 @@ export default function HomePage() {
   const [brojPortova, setBrojPortova] = useState(24);
   const [dodavanjeUToku, setDodavanjeUToku] = useState(false);
 
-  // Provera sesije korisnika
+  // Izmena postojećeg uređaja
+  const [uredjajZaIzmenu, setUredjajZaIzmenu] = useState<Uredjaj | null>(null);
+  const [editUredjajNaziv, setEditUredjajNaziv] = useState('');
+  const [editUredjajModel, setEditUredjajModel] = useState('');
+  const [editUredjajTip, setEditUredjajTip] = useState<TipUredjaja>('switch');
+  const [editUredjajPozicija, setEditUredjajPozicija] = useState(42);
+
+  // Pretraga
+  const [pretraga, setPretraga] = useState('');
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user ?? null);
@@ -80,11 +99,9 @@ export default function HomePage() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Učitavanje firme, svih zgrada/spratova i rack ormara
   const ucitajPodatke = useCallback(async () => {
     if (!user) return;
 
-    // 1. Uzimamo firmu korisnika
     const { data: orgs } = await supabase
       .from('organizations')
       .select('id, name')
@@ -95,19 +112,21 @@ export default function HomePage() {
     setOrgId(orgs.id);
     setOrgNaziv(orgs.name);
 
-    // 2. Uzimamo SVE lokacije (zgrade i spratove) te firme
     const { data: listaLokacija } = await supabase
       .from('locations')
       .select('id, organization_id, name, floor')
       .eq('organization_id', orgs.id)
       .order('created_at', { ascending: true });
 
-    if (!listaLokacija || listaLokacija.length === 0) return;
+    if (!listaLokacija || listaLokacija.length === 0) {
+      setLokacije([]);
+      setOrmari([]);
+      return;
+    }
     setLokacije(listaLokacija);
 
     const lokIds = listaLokacija.map((l) => l.id);
 
-    // 3. Uzimamo sve rack ormare iz svih lokacija te firme (kako bi i QR kod radio za bilo koju zgradu)
     const { data: listaOrmara } = await supabase
       .from('racks')
       .select(`
@@ -134,7 +153,6 @@ export default function HomePage() {
     const sviOrmari = (listaOrmara as unknown as RackOrmar[]) || [];
     setOrmari(sviOrmari);
 
-    // Provera da li je korisnik skenirao QR kod ormara
     const params = new URLSearchParams(window.location.search);
     const qrTokenIzUrla = params.get('qr');
 
@@ -149,7 +167,6 @@ export default function HomePage() {
       }
     }
 
-    // Postavljanje podrazumevane lokacije i ormara ako nisu izabrani
     const aktivnaLokId =
       izabranaLokacijaId && listaLokacija.some((l) => l.id === izabranaLokacijaId)
         ? izabranaLokacijaId
@@ -198,7 +215,7 @@ export default function HomePage() {
     }
   };
 
-  // Kreiranje nove lokacije (Zgrada + Sprat)
+  // --- LOKACIJE (KREIRANJE, IZMENA, BRISANJE) ---
   const handleKreirajLokaciju = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !nazivZgrade.trim()) return;
@@ -206,7 +223,6 @@ export default function HomePage() {
     setCuvanjeLokacije(true);
     let trenutniOrgId = orgId;
 
-    // Ako korisnik još uopšte nema workspace, prvo ga kreiramo
     if (!trenutniOrgId) {
       const { error: rpcError } = await supabase.rpc('kreiraj_pocetni_workspace', {
         naziv_firme: 'Moj IT Workspace',
@@ -249,7 +265,50 @@ export default function HomePage() {
     ucitajPodatke();
   };
 
-  // Promena aktivne zgrade/sprata iz padajućeg menija
+  const otvoriIzmenuLokacije = (lok: Lokacija) => {
+    setLokacijaZaIzmenu(lok);
+    setEditZgrada(lok.name);
+    setEditSprat(lok.floor || '');
+  };
+
+  const handleSacuvajIzmenuLokacije = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lokacijaZaIzmenu || !editZgrada.trim()) return;
+
+    const { error } = await supabase
+      .from('locations')
+      .update({
+        name: editZgrada.trim(),
+        floor: editSprat.trim() || 'Prizemlje',
+      })
+      .eq('id', lokacijaZaIzmenu.id);
+
+    if (error) {
+      alert('Greška pri izmeni lokacije: ' + error.message);
+      return;
+    }
+
+    setLokacijaZaIzmenu(null);
+    ucitajPodatke();
+  };
+
+  const handleObrisiLokaciju = async (lok: Lokacija) => {
+    const potvrda = window.confirm(
+      `Da li si siguran da želiš da obrišeš lokaciju "${lok.name} (${lok.floor || 'Prizemlje'})"?\n\nOvim se trajno brišu i SVI ormari i uređaji na ovoj lokaciji!`
+    );
+    if (!potvrda) return;
+
+    const { error } = await supabase.from('locations').delete().eq('id', lok.id);
+    if (error) {
+      alert('Greška pri brisanju lokacije: ' + error.message);
+      return;
+    }
+
+    setIzabranaLokacijaId('');
+    setIzabraniOrmarId('');
+    ucitajPodatke();
+  };
+
   const handlePromenaLokacije = (novaLokId: string) => {
     setIzabranaLokacijaId(novaLokId);
     const ormariTeLokacije = ormari.filter((o) => o.location_id === novaLokId);
@@ -257,7 +316,7 @@ export default function HomePage() {
     setIzabraniPort(null);
   };
 
-  // Kreiranje novog Rack ormara na izabranoj lokaciji/spratu
+  // --- ORMARI (KREIRANJE, IZMENA, BRISANJE) ---
   const handleKreirajOrmar = async () => {
     if (!user) return;
 
@@ -299,7 +358,51 @@ export default function HomePage() {
     ucitajPodatke();
   };
 
-  // Dodavanje novog uređaja u izabrani ormar
+  const otvoriIzmenuOrmara = (ormar: RackOrmar) => {
+    setOrmarZaIzmenu(ormar);
+    setEditOrmarNaziv(ormar.name);
+    setEditOrmarUnits(ormar.total_units || 42);
+  };
+
+  const handleSacuvajIzmenuOrmara = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ormarZaIzmenu || !editOrmarNaziv.trim()) return;
+
+    const { error } = await supabase
+      .from('racks')
+      .update({
+        name: editOrmarNaziv.trim(),
+        total_units: editOrmarUnits,
+      })
+      .eq('id', ormarZaIzmenu.id);
+
+    if (error) {
+      alert('Greška pri izmeni ormara: ' + error.message);
+      return;
+    }
+
+    setOrmarZaIzmenu(null);
+    ucitajPodatke();
+  };
+
+  const handleObrisiOrmar = async (ormar: RackOrmar) => {
+    const potvrda = window.confirm(
+      `Da li si siguran da želiš da obrišeš ormar "${ormar.name}"?\n\nOvim se brišu i svi uređaji i portovi unutar ovog ormara!`
+    );
+    if (!potvrda) return;
+
+    const { error } = await supabase.from('racks').delete().eq('id', ormar.id);
+    if (error) {
+      alert('Greška pri brisanju ormara: ' + error.message);
+      return;
+    }
+
+    setIzabraniOrmarId('');
+    setIzabraniPort(null);
+    ucitajPodatke();
+  };
+
+  // --- UREĐAJI (KREIRANJE, IZMENA, BRISANJE) ---
   const handleDodajUredjaj = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!izabraniOrmarId || !nazivUredjaja.trim()) return;
@@ -327,7 +430,56 @@ export default function HomePage() {
     ucitajPodatke();
   };
 
-  // Izvoz CSV dokumentacije (sa zgradom, spratom, ormarom i vezama)
+  const otvoriIzmenuUredjaja = (uredjaj: Uredjaj) => {
+    setUredjajZaIzmenu(uredjaj);
+    setEditUredjajNaziv(uredjaj.name);
+    setEditUredjajModel(uredjaj.model || '');
+    setEditUredjajTip(uredjaj.device_type);
+    setEditUredjajPozicija(uredjaj.u_position);
+  };
+
+  const handleSacuvajIzmenuUredjaja = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uredjajZaIzmenu || !editUredjajNaziv.trim()) return;
+
+    const { error } = await supabase
+      .from('devices')
+      .update({
+        name: editUredjajNaziv.trim(),
+        model: editUredjajModel.trim() || null,
+        device_type: editUredjajTip,
+        u_position: editUredjajPozicija,
+      })
+      .eq('id', uredjajZaIzmenu.id);
+
+    if (error) {
+      alert('Greška pri izmeni uređaja: ' + error.message);
+      return;
+    }
+
+    setUredjajZaIzmenu(null);
+    ucitajPodatke();
+  };
+
+  const handleObrisiUredjaj = async (uredjaj: Uredjaj) => {
+    const potvrda = window.confirm(
+      `Da li si siguran da želiš da obrišeš uređaj "${uredjaj.name}" i sve njegove portove?`
+    );
+    if (!potvrda) return;
+
+    const { error } = await supabase.from('devices').delete().eq('id', uredjaj.id);
+    if (error) {
+      alert('Greška pri brisanju uređaja: ' + error.message);
+      return;
+    }
+
+    if (izabraniPort && uredjaj.ports?.some((p) => p.id === izabraniPort.id)) {
+      setIzabraniPort(null);
+    }
+    ucitajPodatke();
+  };
+
+  // --- CSV IZVOZ ---
   const handleIzveziCsv = () => {
     if (!trenutniOrmar || !trenutniOrmar.devices) return;
 
@@ -356,7 +508,6 @@ export default function HomePage() {
     ];
 
     const redovi: string[][] = [];
-
     const sortirano = [...trenutniOrmar.devices].sort(
       (a, b) => b.u_position - a.u_position
     );
@@ -511,7 +662,6 @@ export default function HomePage() {
     (a, b) => b.u_position - a.u_position
   );
 
-  // Filtriranje portova ako korisnik kuca u pretragu
   const rezultatiPretrage: { uredjaj: Uredjaj; port: Port }[] = [];
   if (pretraga.trim().length > 0 && trenutniOrmar?.devices) {
     const pojam = pretraga.toLowerCase();
@@ -555,12 +705,12 @@ export default function HomePage() {
 
       {/* GLAVNI SADRŽAJ */}
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
-        {/* TRAKA ZA IZBOR ZGRADE / SPRATA I ORMARA */}
+        {/* TRAKA ZA IZBOR, IZMENU I BRISANJE ZGRADE / SPRATA I ORMARA */}
         <div className="bg-zinc-900 p-4 rounded-xl border border-zinc-800 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Izbor Zgrade i Sprata */}
-            <div className="flex flex-wrap items-center gap-2">
-              <MapPin className="w-4 h-4 text-emerald-400" />
+            {/* Zgrada i Sprat */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-emerald-400 mr-1" />
               {lokacije.length > 0 ? (
                 <select
                   value={izabranaLokacijaId}
@@ -577,17 +727,36 @@ export default function HomePage() {
                 <span className="text-sm text-zinc-400">Nema zgrada</span>
               )}
 
+              {trenutnaLokacija && (
+                <>
+                  <button
+                    onClick={() => otvoriIzmenuLokacije(trenutnaLokacija)}
+                    title="Izmeni naziv zgrade ili sprata"
+                    className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleObrisiLokaciju(trenutnaLokacija)}
+                    title="Obriši ovu lokaciju"
+                    className="p-2 rounded-lg bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 border border-zinc-700 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+
               <button
                 onClick={() => setPrikaziNovuLokaciju(!prikaziNovuLokaciju)}
-                className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer"
+                className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer ml-1"
               >
-                <Plus className="w-3.5 h-3.5 text-emerald-400" /> Nova zgrada / sprat
+                <Plus className="w-3.5 h-3.5 text-emerald-400" /> Nova lokacija
               </button>
             </div>
 
-            {/* Izbor Ormara na toj lokaciji */}
-            <div className="flex flex-wrap items-center gap-2">
-              <Layers className="w-4 h-4 text-emerald-400" />
+            {/* Ormar na izabranoj lokaciji */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Layers className="w-4 h-4 text-emerald-400 mr-1" />
               {ormariNaIzabranojLokaciji.length > 0 ? (
                 <select
                   value={izabraniOrmarId}
@@ -601,19 +770,38 @@ export default function HomePage() {
                   ))}
                 </select>
               ) : (
-                <span className="text-sm text-zinc-400">Nema ormara na spratu</span>
+                <span className="text-sm text-zinc-400">Nema ormara</span>
+              )}
+
+              {trenutniOrmar && (
+                <>
+                  <button
+                    onClick={() => otvoriIzmenuOrmara(trenutniOrmar)}
+                    title="Izmeni naziv ili visinu ormara"
+                    className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleObrisiOrmar(trenutniOrmar)}
+                    title="Obriši ovaj ormar"
+                    className="p-2 rounded-lg bg-zinc-800 hover:bg-red-950 text-zinc-400 hover:text-red-400 border border-zinc-700 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
               )}
 
               <button
                 onClick={handleKreirajOrmar}
-                className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer"
+                className="flex items-center gap-1 text-xs bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-lg border border-zinc-700 cursor-pointer ml-1"
               >
                 <Plus className="w-3.5 h-3.5" /> Novi ormar
               </button>
             </div>
           </div>
 
-          {/* Forma za dodavanje nove zgrade i sprata */}
+          {/* Forma za dodavanje nove lokacije */}
           {prikaziNovuLokaciju && (
             <form
               onSubmit={handleKreirajLokaciju}
@@ -846,6 +1034,8 @@ export default function HomePage() {
                     uredjaj={uredjaj}
                     izabraniPortId={izabraniPort?.id}
                     onKlikNaPort={(port: Port) => setIzabraniPort(port)}
+                    onIzmeniUredjaj={otvoriIzmenuUredjaja}
+                    onObrisiUredjaj={handleObrisiUredjaj}
                   />
                 ))}
               </div>
@@ -869,6 +1059,168 @@ export default function HomePage() {
           </div>
         )}
       </main>
+
+      {/* MODAL ZA IZMENU LOKACIJE (ZGRADA + SPRAT) */}
+      {lokacijaZaIzmenu && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl max-w-md w-full p-5 text-white shadow-2xl">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800">
+              <h3 className="font-bold text-sm">Izmeni Zgradu / Sprat</h3>
+              <button
+                onClick={() => setLokacijaZaIzmenu(null)}
+                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSacuvajIzmenuLokacije} className="space-y-4">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Naziv zgrade</label>
+                <input
+                  type="text"
+                  required
+                  value={editZgrada}
+                  onChange={(e) => setEditZgrada(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Sprat / Prostorija</label>
+                <input
+                  type="text"
+                  required
+                  value={editSprat}
+                  onChange={(e) => setEditSprat(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full bg-emerald-600 hover:bg-emerald-500 font-medium py-2 rounded-lg text-sm cursor-pointer"
+              >
+                Sačuvaj izmene
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ZA IZMENU ORMARA */}
+      {ormarZaIzmenu && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl max-w-md w-full p-5 text-white shadow-2xl">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800">
+              <h3 className="font-bold text-sm">Izmeni Rack Ormar</h3>
+              <button
+                onClick={() => setOrmarZaIzmenu(null)}
+                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSacuvajIzmenuOrmara} className="space-y-4">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Naziv ormara</label>
+                <input
+                  type="text"
+                  required
+                  value={editOrmarNaziv}
+                  onChange={(e) => setEditOrmarNaziv(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Visina (U)</label>
+                <input
+                  type="number"
+                  min={4}
+                  max={52}
+                  value={editOrmarUnits}
+                  onChange={(e) => setEditOrmarUnits(Number(e.target.value))}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full bg-emerald-600 hover:bg-emerald-500 font-medium py-2 rounded-lg text-sm cursor-pointer"
+              >
+                Sačuvaj izmene
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ZA IZMENU UREĐAJA */}
+      {uredjajZaIzmenu && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl max-w-md w-full p-5 text-white shadow-2xl">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800">
+              <h3 className="font-bold text-sm">Izmeni Uređaj</h3>
+              <button
+                onClick={() => setUredjajZaIzmenu(null)}
+                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSacuvajIzmenuUredjaja} className="space-y-4">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Naziv uređaja</label>
+                <input
+                  type="text"
+                  required
+                  value={editUredjajNaziv}
+                  onChange={(e) => setEditUredjajNaziv(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Model</label>
+                <input
+                  type="text"
+                  value={editUredjajModel}
+                  onChange={(e) => setEditUredjajModel(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Tip</label>
+                  <select
+                    value={editUredjajTip}
+                    onChange={(e) => setEditUredjajTip(e.target.value as TipUredjaja)}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                  >
+                    <option value="switch">Switch</option>
+                    <option value="patch_panel">Patch Panel</option>
+                    <option value="router">Router</option>
+                    <option value="firewall">Firewall</option>
+                    <option value="ups">UPS</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">U pozicija</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={52}
+                    value={editUredjajPozicija}
+                    onChange={(e) => setEditUredjajPozicija(Number(e.target.value))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full bg-emerald-600 hover:bg-emerald-500 font-medium py-2 rounded-lg text-sm cursor-pointer"
+              >
+                Sačuvaj izmene
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* BOČNI PANEL ZA IZMENU IZABRANOG PORTA */}
       {trenutniOrmar && (
