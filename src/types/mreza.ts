@@ -1,6 +1,13 @@
 export type TipUredjaja = 'switch' | 'patch_panel' | 'router' | 'firewall' | 'ups' | 'server';
 export type StatusPorta = 'free' | 'active' | 'uplink' | 'reserved' | 'faulty';
 
+export interface Lokacija {
+  id: string;
+  organization_id: string;
+  name: string;
+  floor?: string | null;
+}
+
 export interface Port {
   id: string;
   device_id: string;
