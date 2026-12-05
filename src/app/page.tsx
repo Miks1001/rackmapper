@@ -6,7 +6,9 @@ import { Lokacija, RackOrmar, Uredjaj, Port, TipUredjaja } from '@/types/mreza';
 import SwitchUredjaj from '@/components/SwitchUredjaj';
 import PortPanel from '@/components/PortPanel';
 import QrNalepnica from '@/components/QrNalepnica';
+import QrSkener from '@/components/QrSkener';
 import ConfigImport from '@/components/ConfigImport';
+import TimModal from '@/components/TimModal';
 import {
   Server,
   Plus,
@@ -23,6 +25,8 @@ import {
   Trash2,
   X,
   BarChart3,
+  Camera,
+  Users,
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 
@@ -48,7 +52,9 @@ export default function HomePage() {
   // Modali
   const [izabraniPort, setIzabraniPort] = useState<Port | null>(null);
   const [prikaziQr, setPrikaziQr] = useState(false);
+  const [prikaziQrSkener, setPrikaziQrSkener] = useState(false);
   const [prikaziConfigImport, setPrikaziConfigImport] = useState(false);
+  const [prikaziTim, setPrikaziTim] = useState(false);
 
   // Dodavanje nove lokacije
   const [prikaziNovuLokaciju, setPrikaziNovuLokaciju] = useState(false);
@@ -72,7 +78,10 @@ export default function HomePage() {
   const [modelUredjaja, setModelUredjaja] = useState('');
   const [tipUredjaja, setTipUredjaja] = useState<TipUredjaja>('switch');
   const [pozicijaU, setPozicijaU] = useState(42);
+  const [visinaU, setVisinaU] = useState(1);
   const [brojPortova, setBrojPortova] = useState(24);
+  const [ipAdresaUredjaja, setIpAdresaUredjaja] = useState('');
+  const [serijskiBrojUredjaja, setSerijskiBrojUredjaja] = useState('');
   const [dodavanjeUToku, setDodavanjeUToku] = useState(false);
 
   // Izmena postojećeg uređaja
@@ -81,8 +90,11 @@ export default function HomePage() {
   const [editUredjajModel, setEditUredjajModel] = useState('');
   const [editUredjajTip, setEditUredjajTip] = useState<TipUredjaja>('switch');
   const [editUredjajPozicija, setEditUredjajPozicija] = useState(42);
+  const [editUredjajVisina, setEditUredjajVisina] = useState(1);
+  const [editUredjajIp, setEditUredjajIp] = useState('');
+  const [editUredjajSn, setEditUredjajSn] = useState('');
 
-  // Pretraga
+  // Globalna pretraga
   const [pretraga, setPretraga] = useState('');
 
   useEffect(() => {
@@ -145,6 +157,8 @@ export default function HomePage() {
           u_position,
           u_height,
           port_count,
+          ip_address,
+          serial_number,
           ports (*)
         )
       `)
@@ -213,6 +227,19 @@ export default function HomePage() {
         password,
       });
       if (error) setAuthGreska(error.message);
+    }
+  };
+
+  // Obrada skeniranog QR koda kamerom unutar aplikacije
+  const handleQrSkeniran = (token: string) => {
+    setPrikaziQrSkener(false);
+    const pogodjenOrmar = ormari.find((o) => o.qr_code_token === token);
+    if (pogodjenOrmar) {
+      setIzabranaLokacijaId(pogodjenOrmar.location_id);
+      setIzabraniOrmarId(pogodjenOrmar.id);
+      setIzabraniPort(null);
+    } else {
+      alert(`Ormar sa QR kodom "${token}" nije pronađen u ovom workspace-u.`);
     }
   };
 
@@ -415,7 +442,10 @@ export default function HomePage() {
       model: modelUredjaja.trim() || null,
       device_type: tipUredjaja,
       u_position: pozicijaU,
-      port_count: brojPortova,
+      u_height: visinaU,
+      port_count: tipUredjaja === 'cable_mgmt' ? 0 : brojPortova,
+      ip_address: ipAdresaUredjaja.trim() || null,
+      serial_number: serijskiBrojUredjaja.trim() || null,
     });
 
     setDodavanjeUToku(false);
@@ -427,6 +457,8 @@ export default function HomePage() {
 
     setNazivUredjaja('');
     setModelUredjaja('');
+    setIpAdresaUredjaja('');
+    setSerijskiBrojUredjaja('');
     setPrikaziNoviUredjaj(false);
     ucitajPodatke();
   };
@@ -437,6 +469,9 @@ export default function HomePage() {
     setEditUredjajModel(uredjaj.model || '');
     setEditUredjajTip(uredjaj.device_type);
     setEditUredjajPozicija(uredjaj.u_position);
+    setEditUredjajVisina(uredjaj.u_height || 1);
+    setEditUredjajIp(uredjaj.ip_address || '');
+    setEditUredjajSn(uredjaj.serial_number || '');
   };
 
   const handleSacuvajIzmenuUredjaja = async (e: React.FormEvent) => {
@@ -450,6 +485,9 @@ export default function HomePage() {
         model: editUredjajModel.trim() || null,
         device_type: editUredjajTip,
         u_position: editUredjajPozicija,
+        u_height: editUredjajVisina,
+        ip_address: editUredjajIp.trim() || null,
+        serial_number: editUredjajSn.trim() || null,
       })
       .eq('id', uredjajZaIzmenu.id);
 
@@ -480,6 +518,34 @@ export default function HomePage() {
     ucitajPodatke();
   };
 
+  // Grupno numerisanje Patch Panela od početnog broja (npr. 101)
+  const handleNumerisiPatchPanel = async (uredjaj: Uredjaj) => {
+    const unos = prompt(
+      `Unesi početni broj za numerisanje svih ${uredjaj.port_count} portova na Patch Panelu "${uredjaj.name}" (npr. 101):`,
+      '101'
+    );
+    if (!unos) return;
+
+    const pocetniBroj = parseInt(unos.trim(), 10);
+    if (isNaN(pocetniBroj)) {
+      alert('Moraš uneti validan ceo broj (npr. 101).');
+      return;
+    }
+
+    const sortirani = [...(uredjaj.ports || [])].sort(
+      (a, b) => a.port_number - b.port_number
+    );
+
+    for (let i = 0; i < sortirani.length; i++) {
+      await supabase
+        .from('ports')
+        .update({ port_label: String(pocetniBroj + i) })
+        .eq('id', sortirani[i].id);
+    }
+
+    ucitajPodatke();
+  };
+
   // --- CSV IZVOZ ---
   const handleIzveziCsv = () => {
     if (!trenutniOrmar || !trenutniOrmar.devices) return;
@@ -497,7 +563,8 @@ export default function HomePage() {
       'Ormar',
       'U Pozicija',
       'Uredjaj',
-      'Tip',
+      'IP Adresa',
+      'Serijski Broj',
       'Port Br.',
       'Oznaka Porta',
       'Status',
@@ -531,7 +598,8 @@ export default function HomePage() {
           trenutniOrmar.name,
           `U${ur.u_position}`,
           ur.name,
-          ur.device_type,
+          ur.ip_address || '',
+          ur.serial_number || '',
           String(p.port_number),
           p.port_label,
           p.status,
@@ -682,21 +750,33 @@ export default function HomePage() {
     });
   });
 
-  // Pretraga uključuje i port_label (npr. prilagođeni broj "115" na Patch Panelu)
-  const rezultatiPretrage: { uredjaj: Uredjaj; port: Port }[] = [];
-  if (pretraga.trim().length > 0 && trenutniOrmar?.devices) {
+  // GLOBALNA PRETRAGA KROZ SVE ZGRADE, SPRATOVE I ORMARE
+  const globalniRezultati: {
+    lokacija?: Lokacija;
+    ormar: RackOrmar;
+    uredjaj: Uredjaj;
+    port: Port;
+  }[] = [];
+
+  if (pretraga.trim().length > 0) {
     const pojam = pretraga.toLowerCase();
-    trenutniOrmar.devices.forEach((ur) => {
-      ur.ports?.forEach((p) => {
-        const pogodak =
-          p.port_label?.toLowerCase().includes(pojam) ||
-          p.endpoint_label?.toLowerCase().includes(pojam) ||
-          p.mac_address?.toLowerCase().includes(pojam) ||
-          p.notes?.toLowerCase().includes(pojam) ||
-          String(p.vlan_id || '').includes(pojam);
-        if (pogodak) {
-          rezultatiPretrage.push({ uredjaj: ur, port: p });
-        }
+    ormari.forEach((orm) => {
+      const lok = lokacije.find((l) => l.id === orm.location_id);
+      orm.devices?.forEach((ur) => {
+        ur.ports?.forEach((p) => {
+          const pogodak =
+            p.port_label?.toLowerCase().includes(pojam) ||
+            p.endpoint_label?.toLowerCase().includes(pojam) ||
+            p.mac_address?.toLowerCase().includes(pojam) ||
+            p.notes?.toLowerCase().includes(pojam) ||
+            ur.name?.toLowerCase().includes(pojam) ||
+            ur.ip_address?.toLowerCase().includes(pojam) ||
+            ur.serial_number?.toLowerCase().includes(pojam) ||
+            String(p.vlan_id || '').includes(pojam);
+          if (pogodak) {
+            globalniRezultati.push({ lokacija: lok, ormar: orm, uredjaj: ur, port: p });
+          }
+        });
       });
     });
   }
@@ -705,23 +785,45 @@ export default function HomePage() {
     <div className="min-h-screen bg-zinc-950 text-white">
       {/* GORNJA NAVIGACIJA */}
       <header className="border-b border-zinc-800 bg-zinc-900/80 backdrop-blur-sm sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <Server className="w-6 h-6 text-emerald-500" />
             <span className="font-bold tracking-tight">RackMapper</span>
-            <span className="hidden sm:flex items-center gap-1 text-xs bg-zinc-800 text-zinc-300 px-2.5 py-1 rounded-full">
+            <span className="hidden md:flex items-center gap-1 text-xs bg-zinc-800 text-zinc-300 px-2.5 py-1 rounded-full">
               <Building2 className="w-3.5 h-3.5 text-emerald-400" />
               {orgNaziv}
             </span>
           </div>
 
-          <button
-            onClick={() => supabase.auth.signOut()}
-            className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Odjavi se
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPrikaziQrSkener(true)}
+              className="flex items-center gap-1.5 text-xs bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg cursor-pointer"
+              title="Otvori kameru i skeniraj QR nalepnicu na ormaru"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Skeniraj QR</span>
+            </button>
+
+            {orgId && (
+              <button
+                onClick={() => setPrikaziTim(true)}
+                className="flex items-center gap-1.5 text-xs text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg border border-zinc-700 cursor-pointer"
+                title="Upravljaj članovima IT tima"
+              >
+                <Users className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">Tim</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => supabase.auth.signOut()}
+              className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Odjavi se</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -867,15 +969,15 @@ export default function HomePage() {
             </form>
           )}
 
-          {/* Drugi red: Pretraga i akcije nad ormarom */}
+          {/* Drugi red: Globalna pretraga i akcije nad ormarom */}
           <div className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[200px] max-w-md">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
               <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={pretraga}
                 onChange={(e) => setPretraga(e.target.value)}
-                placeholder="Pretraži broj patch porta (npr. 115), utičnicu, VLAN, MAC..."
+                placeholder="Globalna pretraga (broj porta, utičnica, IP, VLAN, MAC)..."
                 className="w-full bg-zinc-950 border border-zinc-700 rounded-lg pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -908,22 +1010,29 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* REZULTATI PRETRAGE */}
+        {/* REZULTATI GLOBALNE PRETRAGE KROZ CELU FIRMU */}
         {pretraga.trim().length > 0 && (
           <div className="bg-zinc-900 border border-emerald-500/40 rounded-xl p-4">
             <h3 className="text-xs font-mono text-emerald-400 mb-2">
-              REZULTATI PRETRAGE ({rezultatiPretrage.length})
+              GLOBALNA PRETRAGA KROZ SVE ZGRADE ({globalniRezultati.length})
             </h3>
-            {rezultatiPretrage.length === 0 ? (
-              <p className="text-xs text-zinc-400">Nema pronađenih portova.</p>
+            {globalniRezultati.length === 0 ? (
+              <p className="text-xs text-zinc-400">Nema pronađenih rezultata.</p>
             ) : (
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {rezultatiPretrage.map(({ uredjaj, port }) => (
+                {globalniRezultati.map(({ lokacija, ormar, uredjaj, port }) => (
                   <button
                     key={port.id}
-                    onClick={() => setIzabraniPort(port)}
+                    onClick={() => {
+                      if (lokacija) setIzabranaLokacijaId(lokacija.id);
+                      setIzabraniOrmarId(ormar.id);
+                      setIzabraniPort(port);
+                    }}
                     className="text-left p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-emerald-500 transition-colors cursor-pointer"
                   >
+                    <div className="text-[10px] font-mono text-zinc-400 mb-0.5">
+                      {lokacija?.name} ({lokacija?.floor}) • {ormar.name}
+                    </div>
                     <div className="text-xs font-bold text-emerald-400">
                       {uredjaj.name} → {port.port_label}
                     </div>
@@ -942,85 +1051,139 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* FORMA ZA DODAVANJE NOVOG UREĐAJA */}
+        {/* PROŠIRENA FORMA ZA DODAVANJE NOVOG UREĐAJA */}
         {prikaziNoviUredjaj && (
           <form
             onSubmit={handleDodajUredjaj}
-            className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 grid sm:grid-cols-5 gap-3 items-end"
+            className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 space-y-3"
           >
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Tip</label>
-              <select
-                value={tipUredjaja}
-                onChange={(e) => setTipUredjaja(e.target.value as TipUredjaja)}
-                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
-              >
-                <option value="switch">Switch</option>
-                <option value="patch_panel">Patch Panel</option>
-                <option value="router">Router</option>
-                <option value="firewall">Firewall</option>
-                <option value="ups">UPS</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Naziv uređaja</label>
-              <input
-                type="text"
-                required
-                value={nazivUredjaja}
-                onChange={(e) => setNazivUredjaja(e.target.value)}
-                placeholder="npr. PP-01 ili SW-CORE"
-                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Model (opciono)</label>
-              <input
-                type="text"
-                value={modelUredjaja}
-                onChange={(e) => setModelUredjaja(e.target.value)}
-                placeholder="npr. Cat6 24-Port"
-                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">U pozicija</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={48}
-                  value={pozicijaU}
-                  onChange={(e) => setPozicijaU(Number(e.target.value))}
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Portova</label>
+                <label className="block text-xs text-zinc-400 mb-1">Tip uređaja</label>
                 <select
-                  value={brojPortova}
-                  onChange={(e) => setBrojPortova(Number(e.target.value))}
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                  value={tipUredjaja}
+                  onChange={(e) => {
+                    const noviTip = e.target.value as TipUredjaja;
+                    setTipUredjaja(noviTip);
+                    if (noviTip === 'cable_mgmt' || noviTip === 'ups') {
+                      setBrojPortova(0);
+                    }
+                  }}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
                 >
-                  <option value={0}>0</option>
-                  <option value={8}>8</option>
-                  <option value={16}>16</option>
-                  <option value={24}>24</option>
-                  <option value={48}>48</option>
+                  <option value="switch">Switch</option>
+                  <option value="patch_panel">Patch Panel</option>
+                  <option value="router">Router</option>
+                  <option value="firewall">Firewall</option>
+                  <option value="server">Server</option>
+                  <option value="nas">NAS / Storage</option>
+                  <option value="kvm">KVM Konzola</option>
+                  <option value="ups">UPS</option>
+                  <option value="cable_mgmt">Cable Management (Organizator)</option>
                 </select>
               </div>
+
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Naziv uređaja</label>
+                <input
+                  type="text"
+                  required
+                  value={nazivUredjaja}
+                  onChange={(e) => setNazivUredjaja(e.target.value)}
+                  placeholder="npr. SRV-DC01 ili PP-01"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Model (opciono)</label>
+                <input
+                  type="text"
+                  value={modelUredjaja}
+                  onChange={(e) => setModelUredjaja(e.target.value)}
+                  placeholder="npr. Dell PowerEdge R740"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Poz. U</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={52}
+                    value={pozicijaU}
+                    onChange={(e) => setPozicijaU(Number(e.target.value))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Visina</label>
+                  <select
+                    value={visinaU}
+                    onChange={(e) => setVisinaU(Number(e.target.value))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                  >
+                    <option value={1}>1U</option>
+                    <option value={2}>2U</option>
+                    <option value={3}>3U</option>
+                    <option value={4}>4U</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Portova</label>
+                  <select
+                    value={brojPortova}
+                    onChange={(e) => setBrojPortova(Number(e.target.value))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                  >
+                    <option value={0}>0</option>
+                    <option value={4}>4</option>
+                    <option value={8}>8</option>
+                    <option value={16}>16</option>
+                    <option value={24}>24</option>
+                    <option value={48}>48</option>
+                  </select>
+                </div>
+              </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={dodavanjeUToku}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-4 rounded-lg text-sm cursor-pointer"
-            >
-              {dodavanjeUToku ? 'Dodavanje...' : 'Sačuvaj uređaj'}
-            </button>
+            <div className="grid sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">
+                  Management IP adresa (opciono)
+                </label>
+                <input
+                  type="text"
+                  value={ipAdresaUredjaja}
+                  onChange={(e) => setIpAdresaUredjaja(e.target.value)}
+                  placeholder="npr. 10.10.1.15"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">
+                  Serijski broj / S/N (opciono)
+                </label>
+                <input
+                  type="text"
+                  value={serijskiBrojUredjaja}
+                  onChange={(e) => setSerijskiBrojUredjaja(e.target.value)}
+                  placeholder="npr. FCW2345L09K"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={dodavanjeUToku}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-4 rounded-lg text-sm cursor-pointer"
+              >
+                {dodavanjeUToku ? 'Dodavanje...' : 'Sačuvaj uređaj'}
+              </button>
+            </div>
           </form>
         )}
 
@@ -1038,7 +1201,6 @@ export default function HomePage() {
                   </span>
                 )}
 
-                {/* ZBIRNA STATISTIKA CELOG ORMARA */}
                 {ormarUkupnoPortova > 0 && (
                   <div className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 px-3 py-1 rounded-lg text-xs font-mono">
                     <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
@@ -1084,12 +1246,13 @@ export default function HomePage() {
                     onKlikNaPort={(port: Port) => setIzabraniPort(port)}
                     onIzmeniUredjaj={otvoriIzmenuUredjaja}
                     onObrisiUredjaj={handleObrisiUredjaj}
+                    onNumerisiPatchPanel={handleNumerisiPatchPanel}
                   />
                 ))}
               </div>
             ) : (
               <div className="text-center py-12 text-zinc-500 text-sm">
-                Ormar je prazan. Klikni na <strong>&quot;+ Dodaj uređaj&quot;</strong> da ubaciš prvi Switch ili Patch Panel.
+                Ormar je prazan. Klikni na <strong>&quot;+ Dodaj uređaj&quot;</strong> da ubaciš opremu.
               </div>
             )}
           </div>
@@ -1232,29 +1395,68 @@ export default function HomePage() {
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">Tip</label>
                   <select
                     value={editUredjajTip}
                     onChange={(e) => setEditUredjajTip(e.target.value as TipUredjaja)}
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm"
                   >
                     <option value="switch">Switch</option>
                     <option value="patch_panel">Patch Panel</option>
                     <option value="router">Router</option>
                     <option value="firewall">Firewall</option>
+                    <option value="server">Server</option>
+                    <option value="nas">NAS</option>
+                    <option value="kvm">KVM</option>
                     <option value="ups">UPS</option>
+                    <option value="cable_mgmt">Organizator</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-zinc-400 mb-1">U pozicija</label>
+                  <label className="block text-xs text-zinc-400 mb-1">Poz. U</label>
                   <input
                     type="number"
                     min={1}
                     max={52}
                     value={editUredjajPozicija}
                     onChange={(e) => setEditUredjajPozicija(Number(e.target.value))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Visina U</label>
+                  <select
+                    value={editUredjajVisina}
+                    onChange={(e) => setEditUredjajVisina(Number(e.target.value))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-2 text-sm font-mono"
+                  >
+                    <option value={1}>1U</option>
+                    <option value={2}>2U</option>
+                    <option value={3}>3U</option>
+                    <option value={4}>4U</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">IP adresa</label>
+                  <input
+                    type="text"
+                    value={editUredjajIp}
+                    onChange={(e) => setEditUredjajIp(e.target.value)}
+                    placeholder="10.10.1.15"
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Serijski broj</label>
+                  <input
+                    type="text"
+                    value={editUredjajSn}
+                    onChange={(e) => setEditUredjajSn(e.target.value)}
+                    placeholder="S/N"
                     className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono"
                   />
                 </div>
@@ -1292,12 +1494,29 @@ export default function HomePage() {
         />
       )}
 
+      {/* MODAL ZA SKENIRANJE QR KODA KAMEROM */}
+      {prikaziQrSkener && (
+        <QrSkener
+          onSkenirano={handleQrSkeniran}
+          onZatvori={() => setPrikaziQrSkener(false)}
+        />
+      )}
+
       {/* MODAL ZA UVOZ CISCO KONFIGURACIJE */}
       {trenutniOrmar && prikaziConfigImport && (
         <ConfigImport
           uredjaji={sortiraniUredjaji}
           onZatvori={() => setPrikaziConfigImport(false)}
           onUvezeno={ucitajPodatke}
+        />
+      )}
+
+      {/* MODAL ZA UPRAVLJANJE TIMOM */}
+      {orgId && prikaziTim && (
+        <TimModal
+          orgId={orgId}
+          orgNaziv={orgNaziv}
+          onZatvori={() => setPrikaziTim(false)}
         />
       )}
     </div>
