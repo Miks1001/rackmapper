@@ -19,6 +19,9 @@ import {
   Clock,
   MapPin,
   Loader2,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
 
 interface ChangeLogFeedProps {
@@ -71,6 +74,15 @@ export default function ChangeLogFeed({
   const [deviceId, setDeviceId] = useState('');
   const [slanjeUToku, setSlanjeUToku] = useState(false);
 
+  // Stanja za izmenu postojećeg zapisa
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editKategorija, setEditKategorija] = useState<KategorijaPromene>('network');
+  const [editNaslov, setEditNaslov] = useState('');
+  const [editDetalji, setEditDetalji] = useState('');
+  const [editLokacijaId, setEditLokacijaId] = useState('');
+  const [editDeviceId, setEditDeviceId] = useState('');
+  const [cuvanjeIzmene, setCuvanjeIzmene] = useState(false);
+
   // Pretraga istorije
   const [pretraga, setPretraga] = useState('');
 
@@ -119,10 +131,47 @@ export default function ChangeLogFeed({
     ucitajZapise();
   };
 
+  const pokreniIzmenu = (zapis: ChangeLogZapis) => {
+    setEditId(zapis.id);
+    setEditKategorija(zapis.category);
+    setEditNaslov(zapis.title);
+    setEditDetalji(zapis.details || '');
+    setEditLokacijaId(zapis.location_id || '');
+    setEditDeviceId(zapis.device_id || '');
+  };
+
+  const handleSacuvajIzmenu = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editId || !editNaslov.trim()) return;
+
+    setCuvanjeIzmene(true);
+    const { error } = await supabase
+      .from('change_logs')
+      .update({
+        category: editKategorija,
+        title: editNaslov.trim(),
+        details: editDetalji.trim() || null,
+        location_id: editLokacijaId || null,
+        device_id: editDeviceId || null,
+      })
+      .eq('id', editId);
+
+    setCuvanjeIzmene(false);
+
+    if (error) {
+      alert('Greška pri izmeni zapisa: ' + error.message);
+      return;
+    }
+
+    setEditId(null);
+    ucitajZapise();
+  };
+
   const handleObrisi = async (id: string) => {
     const potvrda = window.confirm('Obrisati ovaj zapis iz dnevnika promena?');
     if (!potvrda) return;
     await supabase.from('change_logs').delete().eq('id', id);
+    if (editId === id) setEditId(null);
     ucitajZapise();
   };
 
@@ -162,7 +211,7 @@ export default function ChangeLogFeed({
 
   return (
     <div className="space-y-5">
-      {/* BRZI UNOS NOVE PROMENE (KAO MINI IT FEED) */}
+      {/* BRZI UNOS NOVE PROMENE */}
       <form
         onSubmit={handleObjavi}
         className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-3"
@@ -293,6 +342,114 @@ export default function ChangeLogFeed({
               minute: '2-digit',
             });
 
+            // Režim izmene direktno unutar kartice
+            if (editId === zapis.id) {
+              return (
+                <form
+                  key={zapis.id}
+                  onSubmit={handleSacuvajIzmenu}
+                  className="bg-zinc-900 border border-emerald-500/60 rounded-xl p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-mono font-bold text-emerald-400">
+                      IZMENA ZAPISA
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditId(null)}
+                      className="p-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid sm:grid-cols-4 gap-3">
+                    <select
+                      value={editKategorija}
+                      onChange={(e) =>
+                        setEditKategorija(e.target.value as KategorijaPromene)
+                      }
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm"
+                    >
+                      <option value="network">Mreža / VLAN</option>
+                      <option value="firewall">Firewall / VPN</option>
+                      <option value="server">Server / Servis</option>
+                      <option value="hardware">Hardver / Kablovi</option>
+                      <option value="maintenance">Održavanje / Backup</option>
+                    </select>
+
+                    <div className="sm:col-span-3">
+                      <input
+                        type="text"
+                        required
+                        value={editNaslov}
+                        onChange={(e) => setEditNaslov(e.target.value)}
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-4 gap-3 items-center">
+                    <select
+                      value={editLokacijaId}
+                      onChange={(e) => setEditLokacijaId(e.target.value)}
+                      className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-300"
+                    >
+                      <option value="">-- Bez lokacije --</option>
+                      {lokacije.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name} ({l.floor})
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={editDeviceId}
+                      onChange={(e) => setEditDeviceId(e.target.value)}
+                      className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-300"
+                    >
+                      <option value="">-- Bez uređaja --</option>
+                      {sviUredjaji.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.ormarNaziv})
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      value={editDetalji}
+                      onChange={(e) => setEditDetalji(e.target.value)}
+                      placeholder="Dodatni detalji..."
+                      className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs"
+                    />
+
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        disabled={cuvanjeIzmene}
+                        className="flex-1 flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-3 rounded-lg text-xs cursor-pointer"
+                      >
+                        {cuvanjeIzmene ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                        Sačuvaj
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditId(null)}
+                        className="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 cursor-pointer"
+                      >
+                        Otkaži
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              );
+            }
+
             return (
               <div
                 key={zapis.id}
@@ -339,13 +496,22 @@ export default function ChangeLogFeed({
                   </div>
                 </div>
 
-                <button
-                  onClick={() => handleObrisi(zapis.id)}
-                  title="Obriši zapis"
-                  className="p-1.5 rounded bg-zinc-800 hover:bg-red-950 text-zinc-500 hover:text-red-400 cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() => pokreniIzmenu(zapis)}
+                    title="Izmeni zapis"
+                    className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleObrisi(zapis.id)}
+                    title="Obriši zapis"
+                    className="p-1.5 rounded bg-zinc-800 hover:bg-red-950 text-zinc-500 hover:text-red-400 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             );
           })}
