@@ -31,6 +31,18 @@ export default function SwitchUredjaj({
     (a, b) => a.port_number - b.port_number
   );
 
+  // Statistika zauzetosti za ovaj uređaj
+  const ukupnoPortova = sortiraniPortovi.length;
+  const zauzetoPortova = sortiraniPortovi.filter(
+    (p) => p.status === 'active' || p.status === 'uplink' || p.status === 'reserved'
+  ).length;
+  const kvarPortova = sortiraniPortovi.filter((p) => p.status === 'faulty').length;
+  const slobodnoPortova = ukupnoPortova - zauzetoPortova - kvarPortova;
+  const procenatZauzetosti =
+    ukupnoPortova > 0 ? Math.round((zauzetoPortova / ukupnoPortova) * 100) : 0;
+
+  const jePatchPanel = uredjaj.device_type === 'patch_panel';
+
   const imaSfpUplink =
     uredjaj.device_type === 'switch' &&
     sortiraniPortovi.length === uredjaj.port_count + 4;
@@ -64,22 +76,37 @@ export default function SwitchUredjaj({
     }
   };
 
+  // Na Patch Panelu prikazujemo prilagođeni broj iz port_label (npr. "115" umesto "PP-45")
+  const dohvatiPrikazaniBroj = (port: Port, jeSfp: boolean) => {
+    if (jeSfp) return `S${port.port_number - uredjaj.port_count}`;
+    if (jePatchPanel && port.port_label) {
+      const ociscen = port.port_label.replace(/^PP-0?/i, '').trim();
+      return ociscen || String(port.port_number);
+    }
+    return String(port.port_number);
+  };
+
   const renderPortDugme = (port: Port, jeSfp = false) => {
     const jeIzabran = port.id === izabraniPortId;
+    const tekstBroja = dohvatiPrikazaniBroj(port, jeSfp);
+
     return (
       <button
         key={port.id}
         type="button"
         onClick={() => onKlikNaPort(port)}
-        title={`${port.port_label}${port.vlan_id ? ` | VLAN ${port.vlan_id}` : ''}${
-          port.endpoint_label ? ` | ${port.endpoint_label}` : ''
+        title={`${port.port_label}${port.vlan_id ? ` | VLAN ${port.vlan_id}` : ''}${ port.endpoint_label ? ` \vert{} ${port.endpoint_label}` : ''
         }`}
-        className={`relative w-9 h-10 rounded border flex flex-col items-center justify-center transition-all cursor-pointer select-none ${
+        className={`relative min-w-[38px] px-1 h-10 rounded border flex flex-col items-center justify-center transition-all cursor-pointer select-none ${
           bojeStatusa[port.status]
         } ${jeIzabran ? 'ring-2 ring-white scale-105 z-10' : ''}`}
       >
-        <span className="text-[10px] font-mono font-bold leading-none">
-          {jeSfp ? `S${port.port_number - uredjaj.port_count}` : port.port_number}
+        <span
+          className={`font-mono font-bold leading-none ${
+            tekstBroja.length >= 4 ? 'text-[8.5px]' : 'text-[10px]'
+          }`}
+        >
+          {tekstBroja}
         </span>
 
         <div
@@ -105,7 +132,7 @@ export default function SwitchUredjaj({
     <div className="bg-zinc-900 border border-zinc-700 rounded-lg p-3 shadow-lg">
       {/* Gornja traka uređaja */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-zinc-800">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="px-2 py-0.5 text-xs font-mono font-bold bg-zinc-800 text-zinc-300 rounded border border-zinc-700">
             U{uredjaj.u_position}
           </span>
@@ -116,10 +143,33 @@ export default function SwitchUredjaj({
           {uredjaj.model && (
             <span className="text-xs text-zinc-400">({uredjaj.model})</span>
           )}
+
+          {/* STATISTIKA ZAUZETOSTI UREĐAJA */}
+          {ukupnoPortova > 0 && (
+            <div className="flex items-center gap-2 ml-1 bg-zinc-950 border border-zinc-800 px-2.5 py-0.5 rounded-full text-[11px] font-mono">
+              <span className="text-emerald-400 font-semibold">
+                {zauzetoPortova}/{ukupnoPortova} zauzeto
+              </span>
+              <span className="text-zinc-600">•</span>
+              <span className="text-zinc-400">{slobodnoPortova} slobodno</span>
+              {kvarPortova > 0 && (
+                <>
+                  <span className="text-zinc-600">•</span>
+                  <span className="text-red-400">{kvarPortova} kvar</span>
+                </>
+              )}
+              <div className="w-12 h-1.5 bg-zinc-800 rounded-full overflow-hidden hidden md:block">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{ width: `${procenatZauzetosti}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-3 text-[11px] text-zinc-400">
+          <div className="hidden lg:flex items-center gap-3 text-[11px] text-zinc-400">
             <span className="flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-emerald-500" /> Aktivan
             </span>

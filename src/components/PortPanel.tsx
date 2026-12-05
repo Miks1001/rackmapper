@@ -36,10 +36,21 @@ export default function PortPanel({
   const [uploadSlike, setUploadSlike] = useState(false);
   const [poruka, setPoruka] = useState<string | null>(null);
 
+  // Proveravamo da li ovaj port pripada Patch Panelu
+  const trenutniUredjaj = port
+    ? sviUredjaji.find((u) => u.id === port.device_id)
+    : undefined;
+  const jePatchPanel = trenutniUredjaj?.device_type === 'patch_panel';
+
   useEffect(() => {
     if (!port) return;
     setStatus(port.status);
-    setPortLabel(port.port_label || '');
+    // Ako je Patch Panel i ima podrazumevani "PP-45", očistimo ga na "45" radi lakše izmene u npr. "115"
+    if (jePatchPanel && port.port_label?.startsWith('PP-')) {
+      setPortLabel(port.port_label.replace(/^PP-0?/, ''));
+    } else {
+      setPortLabel(port.port_label || '');
+    }
     setVlanId(port.vlan_id ? String(port.vlan_id) : '');
     setEndpointLabel(port.endpoint_label || '');
     setMacAddress(port.mac_address || '');
@@ -58,16 +69,14 @@ export default function PortPanel({
     } else {
       setPrikazSlike(null);
     }
-  }, [port]);
+  }, [port, jePatchPanel]);
 
   if (!port) return null;
 
-  // Pronalazimo sve ostale uređaje u istom ormaru koji imaju portove
   const ostaliUredjaji = sviUredjaji.filter(
     (u) => u.id !== port.device_id && (u.ports?.length || 0) > 0
   );
 
-  // Pronalazimo naziv povezanog porta ako postoji
   let povezaniOpis: string | null = null;
   if (connectedPortId) {
     for (const ur of sviUredjaji) {
@@ -125,7 +134,6 @@ export default function PortPanel({
     const noviConnectedId = connectedPortId || null;
     const stariConnectedId = port.connected_port_id || null;
 
-    // 1. Ako je postojala stara veza i promenjena je, raskidamo je na drugoj strani
     if (stariConnectedId && stariConnectedId !== noviConnectedId) {
       await supabase
         .from('ports')
@@ -133,7 +141,6 @@ export default function PortPanel({
         .eq('id', stariConnectedId);
     }
 
-    // 2. Ako je izabran novi ciljni port (npr. na Patch Panelu), povezujemo ga nazad ka ovom portu
     if (noviConnectedId) {
       await supabase
         .from('ports')
@@ -144,10 +151,9 @@ export default function PortPanel({
         .eq('id', noviConnectedId);
     }
 
-    // 3. Čuvamo izmene na trenutnom portu
     const podaciZaUpis = {
       status: noviConnectedId && status === 'free' ? 'active' : status,
-      port_label: portLabel.trim() || `Port ${port.port_number}`,
+      port_label: portLabel.trim() || String(port.port_number),
       vlan_id: vlanId ? parseInt(vlanId, 10) : null,
       endpoint_label: endpointLabel.trim() || null,
       mac_address: macAddress.trim() || null,
@@ -180,9 +186,11 @@ export default function PortPanel({
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-zinc-800">
           <div>
             <span className="text-xs font-mono text-emerald-400">
-              PORT #{port.port_number}
+              {trenutniUredjaj?.name} • FIZIČKA POZICIJA #{port.port_number}
             </span>
-            <h2 className="text-lg font-bold">{portLabel}</h2>
+            <h2 className="text-lg font-bold">
+              {jePatchPanel ? `Patch Port: ${portLabel}` : portLabel}
+            </h2>
           </div>
           <button
             onClick={onZatvori}
@@ -198,7 +206,7 @@ export default function PortPanel({
             <Cable className="w-4 h-4 text-emerald-400 shrink-0" />
             <div>
               <span className="text-zinc-400 block text-[10px]">
-                PACH KABAL POVEZAN SA:
+                PATCH KABAL POVEZAN SA:
               </span>
               <span className="font-mono font-semibold text-emerald-300">
                 {povezaniOpis}
@@ -226,7 +234,7 @@ export default function PortPanel({
             </select>
           </div>
 
-          {/* Povezivanje sa Patch Panelom ili drugim Switch-em u ormaru */}
+          {/* Povezivanje sa Patch Panelom ili Switch-em */}
           <div>
             <label className="block text-xs font-medium text-zinc-400 mb-1">
               Povezano sa portom u ormaru (Patch Panel / Switch)
@@ -236,7 +244,7 @@ export default function PortPanel({
               onChange={(e) => setConnectedPortId(e.target.value)}
               className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"
             >
-              <option value="">-- Nije povezano (direktno u uređaj) --</option>
+              <option value="">-- Nije povezano --</option>
               {ostaliUredjaji.map((ur) => (
                 <optgroup key={ur.id} label={`${ur.name} (U${ur.u_position})`}>
                   {[...(ur.ports || [])]
@@ -252,34 +260,52 @@ export default function PortPanel({
             </select>
           </div>
 
-          {/* Oznaka porta i VLAN */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Ako je Patch Panel, prikazujemo samo prilagodljivi broj porta; za Switch prikazujemo Interfejs + VLAN */}
+          {jePatchPanel ? (
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">
-                Oznaka interfejsa
+              <label className="block text-xs font-medium text-emerald-400 mb-1">
+                Broj / Oznaka porta na Patch Panelu (npr. 115)
               </label>
               <input
                 type="text"
                 value={portLabel}
                 onChange={(e) => setPortLabel(e.target.value)}
-                placeholder="npr. Gi1/0/1"
-                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-emerald-500"
+                placeholder="npr. 115 ili A-12"
+                className="w-full bg-zinc-950 border border-emerald-500/60 rounded-lg px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-400"
               />
+              <p className="text-[11px] text-zinc-500 mt-1">
+                Ovaj broj će se direktno prikazati na kockici porta na Patch Panelu.
+              </p>
             </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1">
+                  Oznaka interfejsa
+                </label>
+                <input
+                  type="text"
+                  value={portLabel}
+                  onChange={(e) => setPortLabel(e.target.value)}
+                  placeholder="npr. Gi1/0/1"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
 
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">
-                VLAN ID
-              </label>
-              <input
-                type="number"
-                value={vlanId}
-                onChange={(e) => setVlanId(e.target.value)}
-                placeholder="npr. 10"
-                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-emerald-500"
-              />
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1">
+                  VLAN ID
+                </label>
+                <input
+                  type="number"
+                  value={vlanId}
+                  onChange={(e) => setVlanId(e.target.value)}
+                  placeholder="npr. 10"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Krajnja tačka */}
           <div>
@@ -290,24 +316,26 @@ export default function PortPanel({
               type="text"
               value={endpointLabel}
               onChange={(e) => setEndpointLabel(e.target.value)}
-              placeholder="npr. Kancelarija 204 - Utičnica B2"
+              placeholder="npr. Kancelarija 204 - Utičnica 115"
               className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"
             />
           </div>
 
-          {/* MAC adresa */}
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1">
-              MAC adresa povezanog uređaja (opciono)
-            </label>
-            <input
-              type="text"
-              value={macAddress}
-              onChange={(e) => setMacAddress(e.target.value)}
-              placeholder="npr. 00:1A:2B:3C:4D:5E"
-              className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-emerald-500"
-            />
-          </div>
+          {/* MAC adresa (samo za aktivne mrežne uređaje, ne za pasivni Patch Panel) */}
+          {!jePatchPanel && (
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1">
+                MAC adresa povezanog uređaja (opciono)
+              </label>
+              <input
+                type="text"
+                value={macAddress}
+                onChange={(e) => setMacAddress(e.target.value)}
+                placeholder="npr. 00:1A:2B:3C:4D:5E"
+                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          )}
 
           {/* Napomene */}
           <div>
@@ -318,12 +346,12 @@ export default function PortPanel({
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="npr. PoE napajanje za kameru na ulazu, žuti patch kabl..."
+              placeholder="npr. Žuti patch kabl, ide ka server sobi 2..."
               className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"
             />
           </div>
 
-          {/* Fotografija kabla / porta */}
+          {/* Fotografija */}
           <div>
             <label className="block text-xs font-medium text-zinc-400 mb-1">
               Fotografija kabla / porta

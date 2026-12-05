@@ -22,6 +22,7 @@ import {
   Pencil,
   Trash2,
   X,
+  BarChart3,
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 
@@ -215,7 +216,7 @@ export default function HomePage() {
     }
   };
 
-  // --- LOKACIJE (KREIRANJE, IZMENA, BRISANJE) ---
+  // --- LOKACIJE ---
   const handleKreirajLokaciju = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !nazivZgrade.trim()) return;
@@ -316,7 +317,7 @@ export default function HomePage() {
     setIzabraniPort(null);
   };
 
-  // --- ORMARI (KREIRANJE, IZMENA, BRISANJE) ---
+  // --- ORMARI ---
   const handleKreirajOrmar = async () => {
     if (!user) return;
 
@@ -402,7 +403,7 @@ export default function HomePage() {
     ucitajPodatke();
   };
 
-  // --- UREĐAJI (KREIRANJE, IZMENA, BRISANJE) ---
+  // --- UREĐAJI ---
   const handleDodajUredjaj = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!izabraniOrmarId || !nazivUredjaja.trim()) return;
@@ -662,12 +663,33 @@ export default function HomePage() {
     (a, b) => b.u_position - a.u_position
   );
 
+  // Zbirna statistika za ceo trenutno otvoreni Rack ormar
+  let ormarUkupnoPortova = 0;
+  let ormarZauzetoPortova = 0;
+  let ormarSlobodnoPortova = 0;
+  let ormarKvarPortova = 0;
+
+  sortiraniUredjaji.forEach((ur) => {
+    ur.ports?.forEach((p) => {
+      ormarUkupnoPortova++;
+      if (p.status === 'active' || p.status === 'uplink' || p.status === 'reserved') {
+        ormarZauzetoPortova++;
+      } else if (p.status === 'faulty') {
+        ormarKvarPortova++;
+      } else {
+        ormarSlobodnoPortova++;
+      }
+    });
+  });
+
+  // Pretraga uključuje i port_label (npr. prilagođeni broj "115" na Patch Panelu)
   const rezultatiPretrage: { uredjaj: Uredjaj; port: Port }[] = [];
   if (pretraga.trim().length > 0 && trenutniOrmar?.devices) {
     const pojam = pretraga.toLowerCase();
     trenutniOrmar.devices.forEach((ur) => {
       ur.ports?.forEach((p) => {
         const pogodak =
+          p.port_label?.toLowerCase().includes(pojam) ||
           p.endpoint_label?.toLowerCase().includes(pojam) ||
           p.mac_address?.toLowerCase().includes(pojam) ||
           p.notes?.toLowerCase().includes(pojam) ||
@@ -853,7 +875,7 @@ export default function HomePage() {
                 type="text"
                 value={pretraga}
                 onChange={(e) => setPretraga(e.target.value)}
-                placeholder="Pretraži utičnicu, VLAN, MAC..."
+                placeholder="Pretraži broj patch porta (npr. 115), utičnicu, VLAN, MAC..."
                 className="w-full bg-zinc-950 border border-zinc-700 rounded-lg pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -1002,10 +1024,10 @@ export default function HomePage() {
           </form>
         )}
 
-        {/* VIZUELNI PRIKAZ RACK ORMARA SA UREĐAJIMA */}
+        {/* VIZUELNI PRIKAZ RACK ORMARA SA UREĐAJIMA I ZBIRNOM STATISTIKOM */}
         {trenutniOrmar ? (
           <div className="bg-zinc-900/50 border-2 border-zinc-800 rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-bold text-zinc-200">
                   ORMAR: {trenutniOrmar.name}
@@ -1014,6 +1036,32 @@ export default function HomePage() {
                   <span className="text-xs font-mono text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded">
                     {trenutnaLokacija.name} ({trenutnaLokacija.floor || 'Prizemlje'})
                   </span>
+                )}
+
+                {/* ZBIRNA STATISTIKA CELOG ORMARA */}
+                {ormarUkupnoPortova > 0 && (
+                  <div className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 px-3 py-1 rounded-lg text-xs font-mono">
+                    <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-zinc-300">
+                      Ukupno: <strong>{ormarUkupnoPortova}</strong>
+                    </span>
+                    <span className="text-zinc-600">|</span>
+                    <span className="text-emerald-400">
+                      Zauzeto: <strong>{ormarZauzetoPortova}</strong>
+                    </span>
+                    <span className="text-zinc-600">|</span>
+                    <span className="text-zinc-400">
+                      Slobodno: <strong>{ormarSlobodnoPortova}</strong>
+                    </span>
+                    {ormarKvarPortova > 0 && (
+                      <>
+                        <span className="text-zinc-600">|</span>
+                        <span className="text-red-400">
+                          Kvar: <strong>{ormarKvarPortova}</strong>
+                        </span>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1060,7 +1108,7 @@ export default function HomePage() {
         )}
       </main>
 
-      {/* MODAL ZA IZMENU LOKACIJE (ZGRADA + SPRAT) */}
+      {/* MODAL ZA IZMENU LOKACIJE */}
       {lokacijaZaIzmenu && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl max-w-md w-full p-5 text-white shadow-2xl">
